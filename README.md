@@ -55,7 +55,11 @@ Open <http://localhost:8099> for the iPad page and <http://localhost:8099/phone>
 
 ## Does it slow openpilot down?
 
-Not that we could measure. Over 11 recorded drives, about 14 hours in all, it averaged 7 to 8% of one of the comma's eight processor cores, or about 1% of the whole processor. It used 50 to 80 MB of memory, around 2%. openpilot dropped no camera or driving model frames on any of them. With the Cameras tab open it used about 14% of one core on the one drive we measured, again with nothing dropped. [The measurements](docs/on-the-comma.md#what-it-costs-the-comma)
+Not that we could measure. Over 11 recorded drives, about 14 hours in all, it averaged 7 to 8% of one of the comma's eight processor cores, or about 1% of the whole processor. It used 50 to 80 MB of memory, around 2%. openpilot dropped no camera or driving model frames on any of them.
+
+We also did a load test: an iPad and an iPhone running at the same time for about 20 minutes of a drive, with the iPad on the Cameras tab showing the live camera feed with every overlay on. The dashboard used about 14% of one core and 73 MB of memory. openpilot dropped no camera frames, and the comma peaked at 72 °C with no heat warning. That is one drive with two devices, so treat it as a good sign rather than a limit.
+
+[The measurements](docs/on-the-comma.md#what-it-costs-the-comma)
 
 ## Connect an iPad or iPhone to the comma
 
