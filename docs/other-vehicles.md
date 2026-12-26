@@ -1,46 +1,50 @@
 # Using this on another car
 
-This was built for a US 2018 Honda Odyssey and has only been tried on that one van. openpilot treats the 2018 to 2020 US Odyssey as one car, so 2019 and 2020 are probably close.
+Everything about a car sits in one file in `dashboard/vehicles/`. openpilot says which car it is connected to, and the dashboard picks the file that matches.
 
-Many of the numbers come from openpilot's own messages, which look the same on every car it supports. The rest are read straight from Honda messages and mean nothing on another car. They will be blank or, worse, wrong.
+| File | For |
+|---|---|
+| `honda_odyssey_2018.py` | The van this was built for. openpilot uses one name for the 2018 to 2020 US Odyssey, so all three get this file. Only a 2018 was checked. |
+| `generic.py` | Every other car openpilot supports. It reads only what openpilot reports in the same way for all of them. |
 
-| What you see | Comes from | On another car |
-|---|---|---|
-| Speed, set speed, who is driving, alerts, steering angle, car ahead, openpilot's plan | openpilot | Should work |
-| Camera view and overlays, GPS trail, compass, the comma's load and temperature | openpilot | Should work |
-| Doors and driver's belt, in simple form | openpilot (`carState.doorOpen`, `seatbeltUnlatched`) | Read already, but the van picture uses Honda's detail |
-| Wheel speeds, radar objects, park and reverse | Honda messages | openpilot has a common version for many cars (`carState.wheelSpeeds`, `radarTracks`, `carState.gearShifter`). The code doesn't use it yet. |
-| Gear number, engine rpm, gas, brake amounts, commands sent to the car | Honda messages | Needs that car's signals |
-| Tires, lights, fuel, oil life, switches, sideways g | Honda messages | Needs that car's signals |
+**The plain page has never been in another car.** We tried it on two of the Odyssey's own drives by ignoring the Honda file. Who was driving matched every time, nearly all radar objects matched (96% and 99%), the P, R and D lever followed the real gear, and sideways g was usually within 0.03 g of the van's own sensor. If you try it on yours, please open an issue and say how it went.
 
-## Mapping a car by hand today
+## What you get without a file for your car
 
-1. Record a drive and copy it with `tools/copy_drives.sh`. Play it. Everything from openpilot should already move.
-2. Find your car's file in [opendbc](https://github.com/commaai/opendbc) (`opendbc/dbc`). It names the messages and where each value sits.
-3. Replace the entries in `CAN`, `STOCK` and `SENT` in `dashboard/honda_can.py`. Keep the names on the left (`rpm`, `gear`, `car_gas` and so on), since the pages look for those. Delete what you can't find, so it goes blank.
-4. Do the same for `_can` and `_switches` in `dashboard/van.py`, and set `TANK_GAL`.
-5. Change the scales in `index.html` and `phone.html`: top rpm (`RPM_MAX`), nine gears, full gas at 128, full brake at 150.
-6. Prove each one. Compare speed with GPS, open one door at a time, let a little air out of one tire. The opendbc name is a good clue, not proof. Several were wrong on this van.
+| What you see | On any car |
+|---|---|
+| Speed, set speed, who is driving, alerts, the car ahead, openpilot's plan | Yes |
+| Steering wheel, camera view and overlays, route line, compass, the comma's load and temperature | Yes |
+| Radar objects | If openpilot reads your car's radar. If not, the page draws just the car ahead that the camera sees. |
+| G-force | Yes. Sideways is worked out from the comma's motion sensor and the speed. |
+| Gear | The lever only: P, R, N, D |
+| Pedals | On or off for your foot. AUTO shows how much openpilot asks for, not what the car does. |
+| Doors, driver's belt, parking brake, blind spot warnings, fuel | If openpilot reports them for your car. Many cars leave some out. |
+| Engine rpm, gear number, commands sent to the car, wheel speeds, tires, lights, mpg | No. Those need your car's own signals, so the page leaves them out. |
+
+On some cars openpilot only steers, and the car's own cruise control does the gas and brake. The page says so, and leaves out openpilot's plan for speed.
+
+## Add your car
+
+1. **Record a drive** and copy it with `tools/copy_drives.sh`. Play it in replay. You should see the plain page.
+2. **Find openpilot's name for your car.** It is `carParams.carFingerprint` in the drive, and the names are listed in each brand's `values.py` in [opendbc](https://github.com/commaai/opendbc) (`opendbc/car`).
+3. **Copy `honda_odyssey_2018.py`** to a new file named for your car. Put its name in `FINGERPRINTS`, and add the class to `CARS` in `dashboard/vehicles/__init__.py`.
+4. **Fill in the signals.** opendbc's DBC files (`opendbc/dbc`) name the messages and where each value sits. The top of `generic.py` lists every name the pages look for and its unit. Leave out what you can't find.
+5. **Set `PAGE`:** what to call the car and its cruise control, the number of gears, top rpm, what full gas and full brake read, and which gauges and switches to show. Anything not listed is hidden.
+6. **Prove each one.** Compare speed with GPS, open one door at a time, let a little air out of one tire. The opendbc name is a good clue, not proof. Several were wrong on this van.
+7. **Run the tests** (`python -m unittest discover tests`). They check that the file is complete.
+
+If only a few signals are known, start the class from `Generic` and call `super().read(...)` first. You keep everything on the plain page and add to it.
 
 The [Odyssey CAN map](https://github.com/Swieter/honda-odyssey-2018-can) shows what a finished map looks like and how each signal was tested.
 
-## The plan: one file per car
+The van picture with doors and tires is drawn for a minivan. For another shape, leave `picture` out of `PAGE["has"]` or draw your own in `index.html`.
 
-The next version moves everything about the car into one file, so nobody has to edit the rest.
+To try a file before openpilot names the car, or to see the plain page with the sample drives:
 
 ```
-vehicles/
-  generic.py               only openpilot's common messages, for any supported car
-  honda_odyssey_2018.py    this van
+python dashboard/server.py replay --car HONDA_ODYSSEY logs/<drive>
+python dashboard/server.py replay --car none
 ```
 
-Each file would hold:
-
-1. **Words:** the car's name, and what to call its own cruise control.
-2. **Signals:** which messages to read, and how to turn each into a standard name and unit, such as `engine_rpm` or `tire_front_left_psi`.
-3. **Scales:** number of gears, top rpm, full gas, full brake, tank size.
-4. **What it has:** which tabs and gauges it can fill. The page hides the rest.
-
-openpilot already says which car it is connected to (`carParams.carFingerprint`), so the right file can be picked by itself, with `generic` as the fallback.
-
-If you get another car working before then, a pull request with your signals and how you checked them would help.
+A pull request with your car's file, and how you checked each signal, is welcome.

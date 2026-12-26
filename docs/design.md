@@ -10,8 +10,8 @@ These hold on every tab, on both pages.
 |---|---|
 | Light grey | You: your gas, your brake, your set speed |
 | Green | openpilot: what it asks for and does |
-| Cyan | Honda's own adaptive cruise |
-| Blue | What the van actually did: speed, rpm, gear, acceleration |
+| Cyan | The car's own adaptive cruise |
+| Blue | What the car actually did: speed, rpm, gear, acceleration |
 | Purple | The car ahead |
 | Pink | A downshift |
 | Amber, red | A warning or something critical, always with a shape or words too |

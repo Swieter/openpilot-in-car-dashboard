@@ -17,7 +17,8 @@ AUTO=0
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 SSH=(ssh -o ConnectTimeout=8)
 [[ -n "${COMMA_SSH_KEY:-}" ]] && SSH+=(-i "$COMMA_SSH_KEY")
-FILES=(server.py state.py honda_can.py van.py overlay.py video.py index.html phone.html)
+FILES=(server.py state.py van.py overlay.py video.py index.html phone.html)
+for f in "$HERE"/dashboard/vehicles/*.py; do FILES+=("vehicles/$(basename "$f")"); done
 
 echo "Checking the comma ..."
 "${SSH[@]}" "comma@$IP" 'bash -s' <<'REMOTE'
@@ -34,19 +35,20 @@ export COPYFILE_DISABLE=1   # with --no-xattrs: leave out macOS file extras, whi
 tar -C "$HERE" --no-xattrs -cf - "${FILES[@]/#/dashboard/}" device/start.sh device/stop.sh | "${SSH[@]}" "comma@$IP" "
 set -e
 new=/data/dashboard-new; rm -rf \$new; mkdir -p \$new; tar --no-same-owner -xf - -C \$new
-/usr/local/venv/bin/python - \$new/dashboard/*.py <<'PY'
+/usr/local/venv/bin/python - \$new/dashboard/*.py \$new/dashboard/vehicles/*.py <<'PY'
 import sys
 for f in sys.argv[1:]: compile(open(f).read(), f, 'exec')
 PY
 mkdir -p /data/dashboard
 if [ -f /data/dashboard/server.py ]; then
   b=/data/dashboard/backup-$STAMP; mkdir \$b
-  cp -p /data/dashboard/*.py /data/dashboard/*.html /data/dashboard/*.sh \$b/ 2>/dev/null || true
+  cp -rp /data/dashboard/*.py /data/dashboard/*.html /data/dashboard/*.sh /data/dashboard/vehicles \$b/ 2>/dev/null || true
   echo \"The version that was there is kept in \$b\"
   bash \$new/device/stop.sh   # the new one: an early version of stop.sh could also end this very SSH session
   sleep 1
 fi
-cp \$new/dashboard/* \$new/device/* /data/dashboard/
+rm -rf /data/dashboard/vehicles /data/dashboard/honda_can.py   # honda_can.py is from before each car had its own file
+cp -r \$new/dashboard/* \$new/device/* /data/dashboard/
 chmod +x /data/dashboard/start.sh /data/dashboard/stop.sh
 rm -rf \$new
 /data/dashboard/start.sh"

@@ -5,14 +5,16 @@ capnp log.Event objects. Read-only: only reads fields.
 """
 from collections import deque
 
-from honda_can import decode
 from overlay import CAM_EVENTS, Overlay
-from van import EXTRA_SERVICES, Van
+from van import EXTRA_SERVICES, Van, driving_mode
+from vehicles import SERVICES as CAR_SERVICES, pick
 
 MS_TO_MPH = 2.23694
 KPH_TO_MS = 1 / 3.6
 
-SERVICES = ["carState", "carControl", "longitudinalPlan", "radarState", "selfdriveState", "can", "sendcan"] + EXTRA_SERVICES
+# what every car needs. carParams (which car this is) comes first, so the right car file is in place for the rest.
+BASE_SERVICES = ["carParams", "carState", "carControl", "longitudinalPlan", "radarState", "selfdriveState"] + EXTRA_SERVICES
+SERVICES = BASE_SERVICES + CAR_SERVICES     # and what any car file reads
 
 
 def rnd1(x):
@@ -20,16 +22,31 @@ def rnd1(x):
 
 
 class State:
-  def __init__(self, history_s=60.0, hz=10.0):
+  def __init__(self, history_s=60.0, hz=10.0, car=None):
     self.v = {}
     self.t = 0.0                      # seconds, event clock (logMonoTime)
     self.t0 = None
     self.last_gear = None
     self.shifts = deque()             # (t, +1 up / -1 down)
     self.history = deque(maxlen=int(history_s * hz) + 10)
-    self.van = Van()                  # the Van popup
+    self.car = pick(None)()           # the car's own file, from vehicles/
+    self.car_id = None                # (openpilot's name for the car, does openpilot do gas and brake), once known
+    self.van = Van(self.car)          # trip, GPS, comma, and the Van tab's readings
     self.cam = Overlay()              # what openpilot sees, for the camera overlays
     self.errors = {}                  # service -> last error text, shown by /info
+    if car:
+      self.set_car(*car)
+
+  def set_car(self, fingerprint, op_long=True):
+    """Use the file for this car. Readings taken under another car's file are dropped, trip totals stay."""
+    self.car_id = (fingerprint, bool(op_long))
+    cls = pick(fingerprint)
+    if type(self.car) is not cls:
+      self.car = self.van.car = cls()
+      self.v, self.van.x, self.van.sw = {}, {}, {}
+      self.last_gear = None
+      self.shifts.clear()
+    self.v["op_long"] = bool(op_long)
 
   def ingest(self, ev):
     """Never raises: a field that a newer openpilot renamed or removed must not stop the dashboard."""
@@ -39,8 +56,7 @@ class State:
         self.cam.ingest(w, ev)
         return
       self._ingest(ev)
-      if w != "sendcan":
-        self.van.ingest(w, ev, self.t, self.v)
+      self.van.ingest(w, ev, self.t, self.v)
     except Exception as e:  # noqa: BLE001
       w = "?"
       try:
@@ -50,8 +66,8 @@ class State:
       self.errors[w] = f"{type(e).__name__}: {str(e).splitlines()[0][:160]}"
 
   def _who(self, v):
-    """openpilot, stock ACC or manual. Honda ACC must last half a second to count: as openpilot lets go, the van
-    reports cruise as still on for a frame or two, which is not Honda ACC driving."""
+    """openpilot, stock ACC or manual. The car's own ACC must last half a second to count: as openpilot lets go, the car
+    reports cruise as still on for a frame or two, which is not ACC driving."""
     if v.get("op_enabled"):
       self._acc_since = None
       return "openpilot"
@@ -116,10 +132,13 @@ class State:
       ss = ev.selfdriveState
       # openpilot 1.0 removed experimentalMode and stopped setting longitudinalPlan.allowThrottle; neither is shown
       v.update(alert1=ss.alertText1, alert2=ss.alertText2, alert_status=str(getattr(ss, "alertStatus", "normal")), personality=str(getattr(ss, "personality", "")))
-    elif w in ("can", "sendcan"):
-      decode(w, getattr(ev, w), v)
-      g = v.get("gear")
-      if g is not None and self.last_gear is not None and g != self.last_gear and 1 <= g <= 9 and 1 <= self.last_gear <= 9:
+    elif w == "carParams":
+      self.set_car(ev.carParams.carFingerprint, ev.carParams.openpilotLongitudinalControl)   # "MOCK" when openpilot does not know the car
+    if w == "carState" or w in self.car.SERVICES:
+      self.car.read(w, ev, self.t, v, self.van.x, self.van.sw)
+      self.van.car_read()
+      top, g = self.car.GEARS, v.get("gear")
+      if g is not None and self.last_gear is not None and g != self.last_gear and 1 <= g <= top and 1 <= self.last_gear <= top:
         self.shifts.append((t, 1 if g > self.last_gear else -1))
       if g is not None:
         self.last_gear = g
@@ -137,12 +156,7 @@ class State:
     t = self.t
     while self.shifts and self.shifts[0][0] < t - 60:
       self.shifts.popleft()
-    if v.get("long_active"):
-      mode = "openpilot"
-    elif v.get("cruise_on") and not v.get("op_enabled"):
-      mode = "stock ACC"
-    else:
-      mode = "manual"
+    mode, op_long = driving_mode(v), v.get("op_long", True)
     stock = mode == "stock ACC"
     v_ego = v.get("v_ego", 0.0)
     lead = v.get("lead", False)
@@ -155,13 +169,14 @@ class State:
       "mph": v_ego * MS_TO_MPH,
       "set_mph": v.get("v_cruise", 0.0) * MS_TO_MPH if mode != "manual" else None,
       "a_ego": v.get("a_ego"),
-      "accel_cmd": v.get("accel_cmd") if mode == "openpilot" else None,
-      "a_target": v.get("a_target") if mode == "openpilot" else None,
-      "limited_by": {"cruise": "set speed", "e2e": "model"}.get(v.get("plan_source"), "lead car" if str(v.get("plan_source", "")).startswith("lead") else None) if mode == "openpilot" else None,
+      "accel_cmd": v.get("accel_cmd") if mode == "openpilot" and op_long else None,
+      "a_target": v.get("a_target") if mode == "openpilot" and op_long else None,
+      "limited_by": {"cruise": "set speed", "e2e": "model"}.get(v.get("plan_source"), "lead car" if str(v.get("plan_source", "")).startswith("lead") else None) if mode == "openpilot" and op_long else None,
       # Where openpilot's planned acceleration would put the van 2.5 s from now. Not longitudinalPlan.speeds: that is
       # only the lead-car solver's answer, and reads about 10 mph high whenever the set speed or the model is in charge.
-      "plan_mph": (v_ego + v["a_target"] * 2.5) * MS_TO_MPH if mode == "openpilot" and v.get("a_target") is not None else None,
-      "gear": v.get("gear"),
+      "plan_mph": (v_ego + v["a_target"] * 2.5) * MS_TO_MPH if mode == "openpilot" and op_long and v.get("a_target") is not None else None,
+      "gear": v.get("gear"), "gear_text": v.get("gear_text"), "reverse": v.get("reverse", False),
+      "op_long": op_long,             # False: openpilot only steers, and the car's own cruise control does gas and brake
       "rpm": v.get("rpm"),
       "rpm_in": v.get("rpm_trans"),   # transmission input speed, after the torque converter; rpm minus this is converter slip
       "car_gas": v.get("car_gas"),
@@ -169,7 +184,7 @@ class State:
       "torque": v.get("torque_est"),
       "pcm_speed_mph": (v.get("stock_pcm_speed") if stock else v.get("op_pcm_speed") if mode == "openpilot" else None),
       "pcm_gas": (v.get("stock_pcm_gas") if stock else v.get("op_pcm_gas") if mode == "openpilot" else None),
-      "acc_bars": v.get("acc_bars") if stock else None,   # following distance picked for Honda's own cruise, 1 (close) to 4
+      "acc_bars": v.get("acc_bars") if stock else None,   # following distance picked for the car's own cruise, 1 (close) to 4
       "brake_cmd": (v.get("stock_brake") if stock else v.get("op_brake") if mode == "openpilot" else None),
       "lead": lead,
       "lead_ft": v.get("lead_d", 0) * 3.28084 if lead else None,
@@ -190,7 +205,7 @@ class State:
       "brake_auto": v.get("stock_brake") if stock else v.get("op_brake") if v.get("op_enabled") else None,
       # who has the van: stays "openpilot" while the driver overrides with the gas pedal (mode above drops to manual then)
       "who": self._who(v),
-      "override": bool(v.get("op_enabled") and not v.get("long_active")),
+      "override": bool(v.get("op_enabled") and mode != "openpilot"),
       "blink_l": v.get("blink_l", False), "blink_r": v.get("blink_r", False),
       "low_beams": v.get("low_beams"), "high_beams": v.get("high_beams"),
       "personality": v.get("personality", ""),

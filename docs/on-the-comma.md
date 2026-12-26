@@ -15,7 +15,11 @@ It is built to stay out of the way:
 - **A failure stays inside it.** If it crashes, the page stops and openpilot carries on.
 - Camera messages are read only while someone has the Cameras tab open.
 
-The only files it writes are its own log and your bookmarks.
+The only files it writes are its own log, your bookmarks, and which car it was last in.
+
+## Which car it is in
+
+openpilot says which car it is connected to each time the car is turned on. The dashboard picks that car's file, or the plain page if there isn't one, and remembers it for next time. Until the first drive after an install, it says "car" and shows only the basics. [More on other cars](other-vehicles.md)
 
 ## Install
 
@@ -100,7 +104,7 @@ python dashboard/check_release.py /tmp/openpilot
 | What you see | Try |
 |---|---|
 | Page doesn't open | Is the device on the comma's Wi-Fi? Did you type `http://`? |
-| Page opens, numbers are blank | The car is off, or it isn't the van this was built for |
+| Page opens, numbers are blank | The car is off, or it's a car without [its own file](other-vehicles.md) |
 | "can't read ..." at the top | openpilot changed. Look at `/info` and run the check above. |
 | No camera picture | The camera runs only while the car is on |
 | Phone screen turns itself off | Set Auto-Lock to Never. A page can't keep an iPhone awake from a plain `http` address. |

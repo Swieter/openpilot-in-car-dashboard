@@ -17,9 +17,11 @@ sys.path[:0] = [str(ROOT / "dashboard"), str(ROOT / "tools")]
 import make_sample  # noqa: E402
 import privacy_check  # noqa: E402
 import server  # noqa: E402
-from honda_can import STOCK  # noqa: E402
 from state import SERVICES, State  # noqa: E402
 from van import Van  # noqa: E402
+import vehicles  # noqa: E402
+from vehicles.generic import Generic  # noqa: E402
+from vehicles.honda_odyssey_2018 import STOCK, HondaOdyssey2018  # noqa: E402
 
 SAMPLES = sorted(p.parent for p in (ROOT / "sample").glob("*/1--0"))
 VIN = "1HGCM82633A004352"      # the textbook example VIN, not a real owner's
@@ -36,7 +38,9 @@ def raw_drive(folder):
     m.logMonoTime = int((5000 + t) * 1e9)
     fill(m.init(w, n) if n else m.init(w))
     data.extend(m.to_bytes())
-  add(0, "carParams", None, lambda c: setattr(c, "carVin", VIN))
+  def params(c):
+    c.carVin, c.carFingerprint, c.openpilotLongitudinalControl = VIN, "HONDA_ODYSSEY", True
+  add(0, "carParams", None, params)
   add(0, "initData", None, lambda c: setattr(c, "dongleId", COMMA))
   for i in range(200):
     t = i / 10
@@ -76,6 +80,7 @@ class Dashboard(unittest.TestCase):
         st = play(s)
         f = st.seen
         self.assertEqual(st.errors, {})
+        self.assertIsInstance(st.car, HondaOdyssey2018)
         for k in ("mph", "gear", "rpm", "steer_deg", "odo", "heading", "wheels"):
           self.assertIsNotNone(f[k], k)
         json.dumps([st.frame(), st.van.report(st.v), st.cam.report()])
@@ -93,7 +98,7 @@ class Dashboard(unittest.TestCase):
   def test_listen_only(self):
     """Nothing in the program that runs on the comma may publish, send to the car or change a setting."""
     bad = re.compile(r"pub_sock|PubMaster|PubSocket|\.send\(.*sendcan|Params\(|put_bool|can_send|/data/params")
-    for f in (ROOT / "dashboard").glob("*.py"):
+    for f in (ROOT / "dashboard").rglob("*.py"):
       self.assertIsNone(bad.search(f.read_text()), f.name)
 
   def test_web_server(self):
@@ -122,8 +127,8 @@ class HondaSignals(unittest.TestCase):
     m = log.Event.new_message()
     for c, (a, s, d) in zip(m.init("can", len(msgs)), msgs):
       c.address, c.src, c.dat = a, s, bytes(d)
-    van = Van()
-    van.ingest("can", m.as_reader(), 1.0, {})
+    van = Van(HondaOdyssey2018())
+    van.car.read("can", m.as_reader(), 1.0, {}, van.x, van.sw)
     return van.report({})
 
   def test_switches(self):
@@ -136,34 +141,131 @@ class HondaSignals(unittest.TestCase):
     for code, text in ((0, None), (113, "low tire pressure"), (161, "door open?"), (200, "code 200")):
       self.assertEqual(self.van((0x374, 0, [60, 0, 0, 0, code, 0, 0, 0]))["dash_msg"], text)
 
-  def fuel(self, van, t0, seconds, raw, mph=0.0, hz=10):
+  def fuel(self, car, t0, seconds, raw, mph=0.0, hz=10):
     log = server.load_schema()
     for i in range(int(seconds * hz)):
       t = t0 + i / hz
       m = log.Event.new_message()
       c = m.init("can", 1)[0]
       c.address, c.src, c.dat = 0x326, 0, bytes([0, raw(t) if callable(raw) else raw, 0, 0, 0, 0, 0, 0])
-      van._drive(t, {"v_ego": mph / 2.237})
-      van.ingest("can", m.as_reader(), t, {})
-    return van._fuel_pct()
+      car.read("can", m.as_reader(), t, {"v_ego": mph / 2.237}, {}, {})
+    return car.fuel_pct({})
 
   def test_fuel_level(self):
     pct = lambda raw: round((1 - 0.122 * (raw - 53) / 19.5) * 100)
     for hz in (10, 3):                                                     # replay and live read at different rates
-      van = Van()
+      van = HondaOdyssey2018()
       self.assertIsNone(self.fuel(van, 0, 3, 140, hz=hz))
       self.assertEqual(self.fuel(van, 3, 5, 140, hz=hz), pct(140))         # soon after starting
       self.fuel(van, 8, 400, 140, 60, hz)
       self.assertEqual(self.fuel(van, 408, 60, 165, 60, hz), pct(140))     # one long bend
       self.assertEqual(self.fuel(van, 470, 30, 170, 0, hz), pct(140))      # stopped on a slope: not a fill-up
       self.assertEqual(self.fuel(van, 900, 8, 30, 0, hz), 100)             # off for a while, filled up
-    van = Van()
+    van = HondaOdyssey2018()
     self.fuel(van, 0, 300, 140, 60)
     self.assertEqual(self.fuel(van, 300, 45, 60), pct(60))                 # filled up with the van left on
 
   def test_distance_bars(self):
     for raw, bars in ((0x40, 1), (0x80, 2), (0xC0, 3), (0, 4)):
       self.assertEqual(STOCK[0x30C](bytes([0, 0, 0, 0, 0, raw, 0, 0]))["acc_bars"], bars)
+
+
+class Cars(unittest.TestCase):
+  def test_pick(self):
+    self.assertIs(vehicles.pick("HONDA_ODYSSEY"), HondaOdyssey2018)
+    for other in ("HONDA_ODYSSEY_TWN", "TOYOTA_COROLLA_TSS2", "MOCK", "", None):
+      self.assertIs(vehicles.pick(other), Generic)
+
+  def test_every_car_file_is_complete(self):
+    for c in vehicles.ALL:
+      with self.subTest(c.__name__):
+        self.assertEqual(set(c.PAGE), set(Generic.PAGE))
+        self.assertEqual(c.PAGE["gears"], c.GEARS)
+        need = {"rpm": ["rpm_max"], "gears": ["gears"], "pedals": ["gas_full", "brake_full", "brake_cmd_full"], "commands": ["cmd_gas_full"]}
+        for part, scales in need.items():
+          for s in scales if part in c.PAGE["has"] else []:
+            self.assertTrue(c.PAGE[s], s)
+        json.dumps(c.PAGE)
+
+  def event(self, w, t, fill=lambda m: None):
+    m = server.load_schema().Event.new_message()
+    m.logMonoTime = int(t * 1e9)
+    fill(m.init(w))
+    return m.as_reader()
+
+  def other_car(self, op_long):
+    st = State()
+    def params(c):
+      c.carFingerprint, c.openpilotLongitudinalControl = "TOYOTA_COROLLA_TSS2", op_long
+    def car(c):
+      c.vEgo, c.gearShifter, c.parkingBrake, c.cruiseState.enabled = 20.0, "drive", True, True
+    def turn(d):
+      d.angularVelocityDevice.z, d.angularVelocityDevice.valid = 0.1, True      # to the right
+    def radar(r):
+      p = r.init("points", 1)[0]
+      p.trackId, p.dRel, p.yRel, p.vRel = 7, 30.0, 2.0, -1.0                     # 2 m to the left
+    def control(c):
+      c.enabled, c.latActive, c.longActive, c.actuators.accel = True, True, op_long, 0.5
+    st.ingest(self.event("carParams", 10, params))
+    for i in range(10):
+      for w, f in (("carControl", control), ("carState", car), ("deviceMotion", turn), ("radarTracks", radar)):
+        st.ingest(self.event(w, 10 + i / 10, f))
+      st.frame()       # the pages get ten a second, and a radar object has to last a few of them
+    self.assertEqual(st.errors, {})
+    return st
+
+  def test_car_without_a_file(self):
+    st = self.other_car(True)
+    f, r = st.frame(), st.van.report(st.v)
+    self.assertEqual((f["gear"], f["gear_text"], f["who"], f["override"], f["accel_cmd"]), (None, "D", "openpilot", False, 0.5))
+    self.assertAlmostEqual(f["lat_g"], -0.204, 3)
+    self.assertEqual(f["radar"], [[-6.6, 98, -2.2]])
+    self.assertEqual((r["sw"]["park_brake"], r["trip"]["gal"], r["trip"]["mpg"]), (1, None, None))
+
+  def test_openpilot_only_steers(self):
+    f = self.other_car(False).frame()
+    self.assertEqual((f["who"], f["override"], f["op_long"], f["accel_cmd"], f["plan_mph"]), ("openpilot", False, False, None, None))
+
+  def test_honda_messages_mean_nothing_on_another_car(self):
+    st = self.other_car(True)
+    m = server.load_schema().Event.new_message()
+    m.logMonoTime = 12 * 10**9
+    c = m.init("can", 1)[0]
+    c.address, c.src, c.dat = 0x17C, 0, bytes([0, 0, 6, 64, 0, 0, 0, 0])
+    st.ingest(m.as_reader())
+    self.assertIsNone(st.frame()["rpm"])
+
+  def test_live_learns_the_car(self):
+    """Before openpilot has said which car it is, live mode reads only the common messages. After that it adds the car's own, once."""
+    subs, box = [], {}
+    class Messaging:
+      @staticmethod
+      def sub_sock(name, conflate=False):
+        subs.append(name)
+        return name
+      @staticmethod
+      def drain_sock(sock):
+        return box.pop(sock, [])
+    old, mods = server.CAR, {k: sys.modules.get(k) for k in ("cereal", "cereal.messaging")}
+    with tempfile.TemporaryDirectory() as d:
+      try:
+        server.CAR = Path(d) / "car.json"
+        sys.modules["cereal"] = type("m", (), {"messaging": Messaging})
+        live = server.Live()
+        self.assertIsInstance(live.state.car, Generic)
+        self.assertNotIn("can", subs)
+        live.state.ingest(self.event("carParams", 1, lambda c: setattr(c, "carFingerprint", "HONDA_ODYSSEY")))
+        live._car()
+        live._car()
+        self.assertEqual((subs.count("can"), subs.count("sendcan"), subs.count("radarTracks")), (1, 1, 0))
+        self.assertIsInstance(server.Live().state.car, HondaOdyssey2018)        # remembered for the next start
+        live.state.ingest(self.event("carParams", 2, lambda c: setattr(c, "carFingerprint", "MOCK")))
+        live._car()
+        self.assertIn("HONDA_ODYSSEY", server.CAR.read_text())                  # one drive openpilot could not place does not overwrite it
+      finally:
+        server.CAR = old
+        for k, m in mods.items():
+          sys.modules.pop(k, None) if m is None else sys.modules.__setitem__(k, m)
 
 
 class Privacy(unittest.TestCase):
@@ -186,6 +288,19 @@ class Privacy(unittest.TestCase):
       found = " ".join(privacy_check.drive_problems(f, "x"))
       for word in ("carParams", "GPS", "odometer", "0x40c"):
         self.assertIn(word, found)
+
+  def test_check_catches_a_vin_beside_the_model(self):
+    log = server.load_schema()
+    with tempfile.TemporaryDirectory() as d:
+      f = Path(d) / "rlog.zst"
+      for vin, problems in (("", 0), (VIN, 1)):
+        m = log.Event.new_message()
+        c = m.init("carParams")
+        c.carFingerprint = "HONDA_ODYSSEY"
+        if vin:
+          c.carVin = vin
+        f.write_bytes(zstandard.compress(m.to_bytes()))
+        self.assertEqual(len(list(privacy_check.drive_problems(f, "x"))), problems)
 
   def test_check_catches_text(self):
     text = f"{VIN}\n{COMMA}\nme@example.org\n/Users/someone/x\n192.168.1.20\n12.345678, -98.765432\nour street"

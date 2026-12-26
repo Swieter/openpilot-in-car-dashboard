@@ -20,15 +20,16 @@ import zstandard
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "dashboard"))
-from honda_can import CAN, SENT, STOCK  # noqa: E402
 from server import find_logs, load_schema  # noqa: E402
 from state import State  # noqa: E402
-from van import ADDRS, CAM_ADDRS  # noqa: E402
+from vehicles import ALL, pick  # noqa: E402
 
 # service -> values copied. A dot goes down a level. (GPS is not here: it is made up below.)
 KEEP = {
   "carState": ["vEgo", "aEgo", "vCruise", "gasPressed", "brakePressed", "cruiseState.enabled", "doorOpen", "seatbeltUnlatched",
-               "leftBlinker", "rightBlinker", "steeringAngleDeg", "steeringPressed"],
+               "leftBlinker", "rightBlinker", "steeringAngleDeg", "steeringPressed", "gearShifter", "parkingBrake", "brakeHoldActive", "espDisabled",
+               "cruiseState.available", "leftBlindspot", "rightBlindspot", "fuelGauge"],
+  "carParams": ["carFingerprint", "openpilotLongitudinalControl"],     # which car it is. The VIN is in here too and stays behind.
   "carControl": ["enabled", "latActive", "longActive", "actuators.accel"],
   "longitudinalPlan": ["aTarget", "longitudinalPlanSource"],
   "radarState": ["leadOne.present", "leadOne.dRel", "leadOne.yRel", "leadOne.vRel", "leadOne.vLead"],
@@ -38,13 +39,21 @@ KEEP = {
   "modelV2": ["position.x", "position.y", "position.z", "laneLineProbs"],     # laneLines and roadEdges are lists: see model()
   "extrinsicsCalibration": ["rpyCalib", "calStatus", "height"],
   "narrowRoadCameraState": ["sensor"],
+  "deviceMotion": ["angularVelocityDevice.z", "angularVelocityDevice.valid"],
 }
 EVERY = {"modelV2": 4, "narrowRoadCameraState": 20, "carState": 2, "carControl": 2}   # keep 1 in N: smaller file, looks the same
 
 ODO = 0x516                      # odometer: rewritten
 NEVER = {0x40C, 0x510}           # VIN; an ID-like code from the radar. Not decoded by the dashboard, refused here as well
-CAN_KEEP = {0: (set(CAN) | ADDRS) - {ODO} - NEVER, 1: set(range(0x430, 0x446)), 2: set(STOCK) | CAM_ADDRS}
-SEND_KEEP = set(SENT)
+
+
+def can_keep(cars):
+  """{bus: message ids} the dashboard reads on these cars, minus the ones that identify a car."""
+  return {bus: set().union(*(c.CAN_IDS.get(bus, set()) for c in cars)) - {ODO} - NEVER for bus in {b for c in cars for b in c.CAN_IDS}}
+
+
+CAN_KEEP = can_keep(ALL)         # for tools/privacy_check.py: what a sample of any mapped car may hold
+SEND_KEEP = set().union(*(c.SENT_IDS for c in ALL))
 START_MILES = 12345.0
 LAT0, LON0 = 30.0, -40.0         # open ocean
 
@@ -63,6 +72,14 @@ def model(src, dst):
     out = dst.init(name, len(lines))
     for a, b in zip(lines, out):
       b.x, b.y, b.z = list(a.x), list(a.y), list(a.z)
+
+
+def which_car(files, log):
+  """(openpilot's name for the car, does openpilot do gas and brake). openpilot logs it at least once a minute."""
+  for ev in events(files, log):
+    if ev.which() == "carParams":
+      return ev.carParams.carFingerprint, ev.carParams.openpilotLongitudinalControl
+  return "", True
 
 
 class MadeUp:
@@ -104,6 +121,9 @@ def make(files, start, seconds, out):
   fake, first, n, count, kept = MadeUp(), None, 0, {}, {}
   v, next_gps, next_odo = 0.0, 0.0, 0.0
   data = bytearray()
+  car_id = which_car(files, log)
+  car = pick(car_id[0])
+  ids, sent = can_keep([car]), car.SENT_IDS - NEVER
 
   def new(t):
     m = log.Event.new_message()
@@ -115,6 +135,10 @@ def make(files, start, seconds, out):
     data.extend(m.to_bytes())
     kept[w] = kept.get(w, 0) + 1
 
+  m = new(0)                       # first, so the right car file is in place from the start
+  cp = m.init("carParams")
+  cp.carFingerprint, cp.openpilotLongitudinalControl = car_id
+  put(m, "carParams")
   for ev in events(files, log):
     if first is None:
       first = ev.logMonoTime * 1e-9
@@ -145,14 +169,19 @@ def make(files, start, seconds, out):
     if w in ("can", "sendcan"):
       src = getattr(ev, w)
       msgs = [(c.address, c.src, bytes(c.dat)) for c in src
-              if (c.address in CAN_KEEP.get(c.src, ()) if w == "can" else c.src in (0, 128) and c.address in SEND_KEEP)]
+              if (c.address in ids.get(c.src, ()) if w == "can" else c.src in (0, 128) and c.address in sent)]
       if msgs:
         m = new(t)
         for c, (a, s, d) in zip(m.init(w, len(msgs)), msgs):
           c.address, c.src, c.dat = a, s, d
         put(m, w)
       continue
-    if w not in KEEP or count[w] % EVERY.get(w, 1):
+    if w == "radarTracks" and w in car.SERVICES:
+      m = new(t)
+      for a, b in zip(ev.radarTracks.points, m.init(w).init("points", len(ev.radarTracks.points))):
+        b.trackId, b.dRel, b.yRel, b.vRel = a.trackId, a.dRel, a.yRel, a.vRel
+      put(m, w)
+    if w not in KEEP or w == "carParams" or (w == "deviceMotion" and w not in car.SERVICES) or count[w] % EVERY.get(w, 1):
       continue
     m = new(t)
     dst, src = m.init(w), getattr(ev, w)
@@ -195,7 +224,7 @@ def scan(paths, window=60):
         show()
         cur, row = i, {"n": 0, "v": 0.0, "op": 0, "fol": 0, "down": 0, "steer": 0.0, "brake": 0.0, "auto": 0}
       w = ev.which()
-      if w not in ("carState", "carControl", "longitudinalPlan", "radarState", "can", "sendcan"):
+      if w not in ("carParams", "carState", "carControl", "longitudinalPlan", "radarState", "can", "sendcan"):
         continue
       st.ingest(ev)
       while nshift < len(st.shifts):

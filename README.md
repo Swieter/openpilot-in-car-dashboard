@@ -82,7 +82,7 @@ The comma leaves its usual Wi-Fi while tethering is on. For a full-screen page, 
 ## Before you use it
 
 - The screen is for a passenger. Mount it where the driver isn't tempted to watch it.
-- This is a hobby project tested on one van with a comma four and openpilot 1.0. An openpilot update can break it. The page tells you when it can't read something, and [a script](docs/on-the-comma.md#when-openpilot-updates) checks a new version ahead of time.
+- This is a hobby project tested on one 2018 Honda Odyssey with a comma four and openpilot 1.0. An openpilot update can break it. The page tells you when it can't read something, and [a script](docs/on-the-comma.md#when-openpilot-updates) checks a new version ahead of time.
 - Some readings are rough, mainly fuel and mpg. The page says which.
 
 ## Using an AI to set this up
@@ -92,7 +92,7 @@ The comma leaves its usual Wi-Fi while tethering is on. For a full-screen page, 
 ## More
 
 - [How it looks, and why](docs/design.md)
-- [Using this on another car](docs/other-vehicles.md)
+- [Using this on another car, or adding yours](docs/other-vehicles.md)
 - [2018 Honda Odyssey CAN map](https://github.com/Swieter/honda-odyssey-2018-can), the list of car signals behind the Honda numbers
 
 ## Credits and license

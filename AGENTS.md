@@ -11,7 +11,7 @@ This is a dashboard for a car running openpilot on a comma. Part of it runs on t
 5. **Keep each message reader open.** openpilot's message queues have a fixed number of reader slots and don't give them back. Subscribe once and hold on to it. Never subscribe again per page view.
 6. **Keep it light.** The program runs at the lowest priority (`nice 19`). If you add a message or a loop, measure the cost with `tools/comma_cost.py` on a drive made afterward.
 7. **No personal data in the repo.** A raw drive holds the VIN, GPS track, odometer and comma ID. Only drives made by `tools/make_sample.py` may be committed. Run `tools/privacy_check.py` before every push. Check screenshots by eye for the odometer, a map trace and license plates.
-8. **Don't guess car signals.** The Honda numbers here were checked on one 2018 Odyssey. The same message can mean something else on another car, even another Honda. Mark anything you haven't checked as unproven, in the code and on the page.
+8. **Don't guess car signals.** The Honda numbers in `dashboard/vehicles/honda_odyssey_2018.py` were checked on one 2018 Odyssey. The same message can mean something else on another car, even another Honda. Mark anything you haven't checked as unproven, in the code and on the page.
 9. **The screen is for a passenger.** Don't add anything that asks the driver to read or tap while moving.
 
 ## Where things are
@@ -20,8 +20,8 @@ This is a dashboard for a car running openpilot on a comma. Part of it runs on t
 |---|---|
 | `dashboard/server.py` | Replay source, live source and the web server |
 | `dashboard/state.py` | Turns openpilot messages into one small record (a "frame") ten times a second |
-| `dashboard/honda_can.py` | Honda messages for the main numbers: rpm, gear, gas, brake, commands, radar |
-| `dashboard/van.py` | Honda messages for the Van tab, plus trip totals, GPS and the comma's own health |
+| `dashboard/vehicles/` | One file per car: which messages to read, what they mean, the scales, and what the pages show. `generic.py` covers every car that has no file, and its first lines list the names a car file fills in |
+| `dashboard/van.py` | Trip totals, GPS and the comma's own health |
 | `dashboard/overlay.py` | openpilot's road model and camera aim, for drawing over the video |
 | `dashboard/video.py` | Repackages the comma's small camera preview for a browser |
 | `dashboard/index.html`, `phone.html` | The iPad and iPhone pages. One file each, no build step, no outside requests |
@@ -46,13 +46,13 @@ Web addresses the server answers: `/`, `/phone`, `/events` (the live feed), `/in
 
 ## Common jobs
 
-**Installing it for someone.** Read [docs/on-the-comma.md](docs/on-the-comma.md). Confirm the car is a 2018 to 2020 US Odyssey. If it isn't, say which parts will be blank or wrong ([docs/other-vehicles.md](docs/other-vehicles.md)) before going further. Show them the replay first.
+**Installing it for someone.** Read [docs/on-the-comma.md](docs/on-the-comma.md). Ask which car it is. Only a 2018 US Odyssey was tried. Any other car without its own file gets the plain page, so say what that leaves out ([docs/other-vehicles.md](docs/other-vehicles.md)) before going further. Show them the replay first.
 
-**openpilot was updated.** Run `dashboard/check_release.py` against the new version. Fix `FAIL` lines in `state.py`, `van.py` or `overlay.py`, and update `READS` in the same change.
+**openpilot was updated.** Run `dashboard/check_release.py` against the new version. Fix `FAIL` lines in `state.py`, `van.py`, `overlay.py` or `vehicles/generic.py`, and update `READS` in the same change.
 
 **Changing a page.** Follow [docs/design.md](docs/design.md): one color per meaning, nothing jumps around, status is never color alone. Check portrait and landscape.
 
-**Adding a car.** Follow [docs/other-vehicles.md](docs/other-vehicles.md).
+**Adding a car.** Follow [docs/other-vehicles.md](docs/other-vehicles.md). Everything about the car goes in its own file. If a page or `state.py` seems to need a line about one car, add a setting to `PAGE` instead.
 
 **A bug that shows only in the car.** Live, the messages are read one service after another, so they arrive slightly out of time order. Replay reads them in order and will not show such a bug. Shuffle the order in a test.
 

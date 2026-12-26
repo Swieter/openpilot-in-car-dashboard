@@ -93,4 +93,4 @@ Meant for a glance: big numbers, no charts, no scrolling. Built for an iPhone in
 
 **Trip** shows time, miles and who drove, for this drive and for all drives since the last long stop.
 
-**MARK, GOOD and VAN** save the moment to a file on the comma (`bookmarks.csv`), so you can find it in the recording later. MARK is for how it drove, VAN for something that happened on the van. For eight seconds after a tap you can add a word such as SURGE or BRAKE. These are the dashboard's own notes. They don't protect a drive from being deleted the way a bookmark on the comma does.
+**MARK and GOOD** save the moment to a file on the comma (`bookmarks.csv`), so you can find it in the recording later. MARK is for something to look at later, GOOD for when it drove well. For eight seconds after MARK you can add a word such as SURGE or BRAKE. These are the dashboard's own notes. They don't protect a drive from being deleted the way a bookmark on the comma does.

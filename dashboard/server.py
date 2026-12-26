@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-In-van openpilot dashboard: a read-only web page showing what openpilot and the van are doing.
+In-car openpilot dashboard: a read-only web page showing what openpilot and the car are doing.
 
   Replay a recorded drive (on any computer):
     python dashboard/server.py replay                      plays the sample drive that comes with this repo
@@ -30,14 +30,15 @@ HERE = Path(__file__).resolve().parent
 SAMPLE = HERE.parent / "sample" / "highway"
 sys.path.insert(0, str(HERE))
 from overlay import CAM_EVENTS, CAM_SERVICES  # noqa: E402
-from state import SERVICES, State  # noqa: E402
+from state import BASE_SERVICES, SERVICES, State  # noqa: E402
 import video  # noqa: E402
 
 PAGE = HERE / "index.html"
 PHONE = HERE / "phone.html"
 MARKS = HERE / "bookmarks.csv"     # the phone page's Bookmark button: the dashboard's own notes, never sent to openpilot
+CAR = HERE / "car.json"            # live: the car this comma was last in, so the pages are right before the car is next on
 MARKS_HEAD = "wall_time,log_mono_s,drive_s,label,who,mph,set_mph,gear,source\n"
-MARK_LABELS = ("mark", "van", "good", "bad")   # one tap. mark = how the driving felt; van = something happened on the van to find on the CAN bus
+MARK_LABELS = ("mark", "good", "van", "bad")   # one tap. The page offers mark and good; van and bad are from earlier versions and still count in an old file
 # optional taps afterwards that say what a mark or a van event was; each is its own line (see save_mark)
 MARK_DETAILS = ("surge", "slow", "too_close", "too_far", "brake", "other",
                 "model", "blind_spot", "high_beams", "washer", "ac", "dash_light", "van_other",
@@ -104,9 +105,11 @@ class Replay:
   """Plays log files into a State at real time (or faster), with pause/seek controls."""
   live = False
 
-  def __init__(self, files, speed=1.0, start=0.0):
+  def __init__(self, files, speed=1.0, start=0.0, car=None):
     self.log = load_schema()
     self.files = files
+    self.car = (car, True) if car else None     # which car: said on the command line, or found in the drive
+    self.car_fixed = car is not None
     self.speed = speed
     self.paused = False
     self.lock = threading.Lock()
@@ -154,7 +157,11 @@ class Replay:
     want = set(SERVICES) | CAM_EVENTS
     evs = [e for e in evs if e.which() in want]
     evs.sort(key=lambda e: e.logMonoTime)
-    return evs
+    # openpilot says which car it is once in every segment, but not at its start: look ahead for it
+    cp = next((e.carParams for e in evs if e.which() == "carParams"), None)
+    if cp is not None:
+      self.car = (self.car[0] if self.car_fixed else cp.carFingerprint, cp.openpilotLongitudinalControl)
+    return [e for e in evs if e.which() != "carParams"]
 
   def rel(self, ev):
     return ev.logMonoTime * 1e-9 - self.route_t0
@@ -195,11 +202,14 @@ class Replay:
     return target or 0.0
 
   def _scan_next_down(self, after):
-    st = State()
+    st = State(car=self.car)
     st.t0 = self.state.t0
     start_seg = self._seg_for(after)
     for i in range(start_seg, len(self.files)):
-      for ev in self.read(i):
+      evs = self.read(i)
+      if self.car and st.car_id != self.car:
+        st.set_car(*self.car)
+      for ev in evs:
         if self.route_t0 is None:
           self.route_t0 = ev.logMonoTime * 1e-9
         n = len(st.shifts)
@@ -231,7 +241,7 @@ class Replay:
   def _play_from(self, target):
     """Fast-forward (no sleeping) to `target` seconds, then play in real time until a seek or the end."""
     with self.lock:
-      self.state = State()
+      self.state = State(car=self.car)
     self.loading = target > 0   # catching up to the target: pages are told to wait instead of being shown the race
     self.video.reset()
     i0 = self._seg_for(target)
@@ -240,6 +250,9 @@ class Replay:
       evs = self.get(i)
       if not evs:
         continue
+      if self.car and self.state.car_id != self.car:
+        with self.lock:
+          self.state.set_car(*self.car)
       if self.route_t0 is None:
         self.route_t0 = evs[0].logMonoTime * 1e-9
       self.seg_t0.setdefault(i, self.rel(evs[0]))
@@ -289,7 +302,7 @@ class Replay:
   def info(self):
     return {"source": "replay", "route": self.route, "speed": self.speed, "paused": self.paused,
             "segments": len(self.files), "duration_s": self.duration_s, "video": self.has_video, "loading": self.loading,
-            "errors": dict(self.state.errors)}
+            "errors": dict(self.state.errors), "car": self.state.car.PAGE}
 
 
 # ---------------------------------------------------------------- live (on the comma)
@@ -298,21 +311,46 @@ class Live:
   """Subscribes to openpilot's messages on the comma. Subscribe only: never publishes."""
   live = True
 
-  def __init__(self, can_every=3):
+  def __init__(self, can_every=3, car=None):
     try:
       from openpilot.cereal import messaging
     except ImportError:
       from cereal import messaging
     self.messaging = messaging
     self.lock = threading.Lock()
-    self.state = State()
+    self.car_fixed = car is not None
+    self.saved = None
+    try:
+      self.saved = (car, True) if car else tuple(json.loads(CAR.read_text()))
+      self.state = State(car=self.saved)
+    except (OSError, ValueError, TypeError):
+      self.state = State()      # first time on this comma: the plain page until openpilot says which car it is
     self.can_every = can_every  # decode 1 in N raw-CAN packets: gear/RPM change slowly, saves CPU
-    self.socks = {s: messaging.sub_sock(s, conflate=False) for s in SERVICES}
+    self.socks = {s: messaging.sub_sock(s, conflate=False) for s in BASE_SERVICES}
+    self._car()
     self.route = "live"
     self.video = video.VideoFeed()
     self.video_sock = None   # subscribed only while a page has the camera panel open
     self.cam_socks = None    # the road model and camera aim, for the overlays: same rule
     self.watching = False
+
+  def _car(self):
+    """Once the car is known, subscribe to what its file reads. Once each, and kept (see _video for why)."""
+    st = self.state
+    if st.car_id is None:
+      return
+    if self.car_fixed and st.car_id[0] != self.saved[0]:
+      with self.lock:
+        st.set_car(self.saved[0], st.car_id[1])
+    for s in st.car.SERVICES:
+      if s not in self.socks:
+        self.socks[s] = self.messaging.sub_sock(s, conflate=False)
+    if st.car_id != self.saved and not self.car_fixed and st.car_id[0] not in ("", "MOCK"):
+      self.saved = st.car_id
+      try:
+        CAR.write_text(json.dumps(st.car_id))
+      except OSError as e:
+        print(f"could not save which car this is: {e}", file=sys.stderr, flush=True)
 
   def control(self, q):
     return False  # nothing to control live: the page is view-only
@@ -337,6 +375,7 @@ class Live:
         with self.lock:
           for ev in evs:
             self.state.ingest(ev)
+      self._car()
       self._video()
       time.sleep(0.05)
 
@@ -368,7 +407,7 @@ class Live:
       self.video.push(bytes(ed.data), bool(ed.idx.flags & 8), bytes(ed.header), ed.width, ed.height)
 
   def info(self):
-    return {"source": "live", "route": "live", "video": True, "errors": dict(self.state.errors)}
+    return {"source": "live", "route": "live", "video": True, "errors": dict(self.state.errors), "car": self.state.car.PAGE}
 
 
 # ---------------------------------------------------------------- web server
@@ -498,6 +537,7 @@ def make_handler(src, hub):
       self.send_header("Cache-Control", "no-store")
       self.end_headers()
       try:
+        self.wfile.write(f"event: info\ndata: {json.dumps(src.info())}\n\n".encode())     # first: it says how to draw this car
         with src.lock:
           hist = list(src.state.history)
         self.wfile.write(f"event: history\ndata: {json.dumps(hist)}\n\n".encode())
@@ -528,6 +568,7 @@ def main():
   lv = sub.add_parser("live", help="run on the comma")
   lv.add_argument("--can-every", type=int, default=3)
   for p in (r, lv):
+    p.add_argument("--car", help="use this car's file instead of asking openpilot, for example HONDA_ODYSSEY")
     p.add_argument("--port", type=int, default=8099)
     p.add_argument("--host", default="0.0.0.0")
   a = ap.parse_args()
@@ -542,9 +583,9 @@ def main():
     if not files:
       raise SystemExit("no rlog/qlog files found")
     print(f"{len(files)} segments, first {files[0]}")
-    src = Replay(files, a.speed, a.start)
+    src = Replay(files, a.speed, a.start, a.car)
   else:
-    src = Live(a.can_every)
+    src = Live(a.can_every, a.car)
   hub = Hub(src)
   threading.Thread(target=src.run, daemon=True).start()
   threading.Thread(target=hub.run, daemon=True).start()

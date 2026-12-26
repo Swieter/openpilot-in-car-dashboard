@@ -54,13 +54,22 @@ def drive_problems(path, name):
   sys.path.insert(0, str(ROOT / "tools"))
   from make_sample import CAN_KEEP, KEEP, LAT0, LON0, ODO, SEND_KEEP, START_MILES, events
   from server import load_schema
-  ok = set(KEEP) | {"can", "sendcan", "gpsLocationExternal"}
+  ok = set(KEEP) | {"can", "sendcan", "gpsLocationExternal", "radarTracks"}
   seen = set()
-  for ev in events([path], load_schema()):
+  log = load_schema()
+  for ev in events([path], log):
     w = ev.which()
     bad = set()
     if w not in ok:
       bad.add(f"holds {w}")
+    elif w == "carParams":
+      # only the car's model may be in here: anything else, and it is no longer the same bytes as one with just that
+      m = log.Event.new_message()
+      m.logMonoTime, m.valid = ev.logMonoTime, ev.valid
+      c = m.init("carParams")
+      c.carFingerprint, c.openpilotLongitudinalControl = ev.carParams.carFingerprint, ev.carParams.openpilotLongitudinalControl
+      if m.to_dict() != ev.to_dict():
+        bad.add("holds carParams with more than the car's model")
     elif w == "gpsLocationExternal":
       g = ev.gpsLocationExternal
       if abs(g.latitude - LAT0) > 1 or abs(g.longitude - LON0) > 1:
