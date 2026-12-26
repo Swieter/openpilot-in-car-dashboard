@@ -8,7 +8,11 @@ I built it for my 2018 Honda Odyssey. **The Honda part only fits that van and it
 
 ## Why I made it, and why I'm sharing it
 
-My van kept surging on the highway when openpilot followed another car. I wanted to see what openpilot was asking for and what the van actually did, while it was happening. I also geek out on collecting and analyzing analytics and telemetry. I'm sharing it so others can use it or adapt it to their own car.
+My van kept surging on the highway when openpilot followed another car. I wanted to see what openpilot was asking for and what the van actually did, while it was happening. I also geek out on collecting and analyzing analytics and telemetry.
+
+It also helps show some of the inner workings of the car, and it ties real-world physics to graphs. You feel a turn or a push of the gas, and you see it on the screen at the same moment. Kids find this way cool.
+
+I'm sharing it so others can use it or adapt it to their own car.
 
 I like to "build awesome things, with great people, have fun and make money." More at [www.swieter.net](https://www.swieter.net).
 
