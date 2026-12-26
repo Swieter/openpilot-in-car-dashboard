@@ -20,6 +20,7 @@ PAGE does not list it.
          tires (psi, same order as wheels), tpms_warning, doors, belts, lights, headlights
          coolant_f, intake_f, outside_f, load, oil_life, fuel_pct, odo, dash_msg
          lat_g                            sideways push in g, left turn positive
+         any name of your own             a gauge listed in PAGE["gauges"]
   sw   switches and warning lights, 1 or 0, by the names in PAGE["switches"]
 """
 from collections import deque

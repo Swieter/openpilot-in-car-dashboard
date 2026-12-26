@@ -52,7 +52,16 @@ Web addresses the server answers: `/`, `/phone`, `/events` (the live feed), `/in
 
 **Changing a page.** Follow [docs/design.md](docs/design.md): one color per meaning, nothing jumps around, status is never color alone. Check portrait and landscape.
 
-**Adding a car.** Follow [docs/other-vehicles.md](docs/other-vehicles.md). Everything about the car goes in its own file. If a page or `state.py` seems to need a line about one car, add a setting to `PAGE` instead.
+**Adding a car.** Follow [docs/other-vehicles.md](docs/other-vehicles.md#add-your-car).
+
+- Ask the owner for a recorded drive first. Without one you can't check anything.
+- Take the car's name from `carParams.carFingerprint` in that drive. Don't guess it.
+- Start from opendbc's file for that car. Leave out any signal you can't find, and never borrow one from the Odyssey.
+- Everything about the car goes in its own file. If a page or `state.py` seems to need a line about one car, add a setting to `PAGE` instead.
+- Play the drive and tell the owner which values you checked, against what, and which are still guesses. Offer a short list of simple tests, parked where possible, to prove the rest.
+- Check that the Odyssey samples still play the same.
+
+**Adding a gauge or switch.** Follow [docs/other-vehicles.md](docs/other-vehicles.md#add-a-gauge-or-a-switch). On the Van tab it needs only the car's file: read the value, then list it in `PAGE`. Mark it "(unproven)" in its label until it has been compared with something real. If the value has to be requested from the car, as a scan tool does, it can't be added: that would break rule 1.
 
 **A bug that shows only in the car.** Live, the messages are read one service after another, so they arrive slightly out of time order. Replay reads them in order and will not show such a bug. Shuffle the order in a test.
 

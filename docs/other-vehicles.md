@@ -1,4 +1,4 @@
-# Using this on another car
+# Using this on another car, and adding gauges
 
 Everything about a car sits in one file in `dashboard/vehicles/`. openpilot says which car it is connected to, and the dashboard picks the file that matches.
 
@@ -35,6 +35,34 @@ On some cars openpilot only steers, and the car's own cruise control does the ga
 7. **Run the tests** (`python -m unittest discover tests`). They check that the file is complete.
 
 If only a few signals are known, start the class from `Generic` and call `super().read(...)` first. You keep everything on the plain page and add to it.
+
+## Add a gauge or a switch
+
+Say your car reports oil pressure in byte 3 of message `0x123` on bus 0. All of it goes in the car's file:
+
+1. **Read it.** Add `0x123` to the messages the file reads (on the Odyssey that is `ADDRS`, which also feeds `CAN_IDS`). Then, where the file handles car messages (`_can` and `_switches` on the Odyssey), turn it into a value with a name you choose:
+
+   ```python
+   elif a == 0x123 and len(d) >= 4:
+     x["oil_psi"] = d[3] * 0.5
+   ```
+
+2. **Show it.** Add a line under a heading in `PAGE["gauges"]`: name, label, unit, low end, high end, usual from, usual to, decimals.
+
+   ```python
+   ["oil_psi", "Oil pressure", " psi", 0, 100, 20, 80, 0],
+   ```
+
+3. **Look at it in replay** with a drive where you know what it should read. Use a raw drive of your own. The sample drives hold only the messages the dashboard already reads.
+4. **Prove it** against something else: the car's display, a scan tool, or a change you made on purpose. Until then put "(unproven)" in the label.
+
+A switch or warning light works the same way: set `sw["my_switch"]` to 1 or 0 and add `["my_switch", "My switch", 0]` to `PAGE["switches"]`. The last number is 1 for a warning, which turns it amber.
+
+These appear on the Van tab (called Car on other cars). A value for the top bar, a chart or the phone page takes more: add it to `frame()` in `dashboard/state.py`, then draw it in `index.html` or `phone.html`. Follow the [design rules](design.md), and hide it with a word in `PAGE["has"]` so cars without it stay clean.
+
+Messages the car sends on its own are all this can read. Values a scan tool has to ask for don't appear, because the dashboard never sends anything.
+
+## More about car files
 
 The [Odyssey CAN map](https://github.com/Swieter/honda-odyssey-2018-can) shows what a finished map looks like and how each signal was tested.
 

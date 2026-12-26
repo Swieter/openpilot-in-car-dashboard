@@ -168,7 +168,7 @@ class Van:
     if len(self.recent) > 1:
       mi60, gal60 = self.recent[-1][1] - self.recent[0][1], self.recent[-1][2] - self.recent[0][2]
     tires = x.get("tires")
-    return {
+    out = {
       "tires_psi": [round(p, 1) for p in tires] if tires else None,
       "tires_rise": [round(p - q, 1) for p, q in zip(tires, self.tires0)] if tires and self.tires0 else None,
       "tpms_warning": x.get("tpms_warning"), "coolant_f": rnd(x.get("coolant_f"), 0), "intake_f": rnd(x.get("intake_f"), 0),
@@ -189,3 +189,8 @@ class Van:
       "day": {"drives": self.day["drives"], "sec": {k: round(s) for k, s in self.day["sec"].items()},
               "mi": {k: round(s, 1) for k, s in self.day["mi"].items()}},
     }
+    # any other gauge the car's file lists is passed on by its own name
+    for _, rows in self.car.PAGE["gauges"]:
+      for key, *_, digits in rows:
+        out.setdefault(key, rnd(x.get(key), digits))
+    return out

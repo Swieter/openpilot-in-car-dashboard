@@ -222,6 +222,14 @@ class Cars(unittest.TestCase):
     self.assertEqual(f["radar"], [[-6.6, 98, -2.2]])
     self.assertEqual((r["sw"]["park_brake"], r["trip"]["gal"], r["trip"]["mpg"]), (1, None, None))
 
+  def test_new_gauge_needs_only_the_car_file(self):
+    class Mine(Generic):
+      PAGE = {**Generic.PAGE, "gauges": [["Mine", [["oil_psi", "Oil pressure", " psi", 0, 100, 20, 80, 1]]]]}
+    van = Van(Mine())
+    self.assertIsNone(van.report({})["oil_psi"])
+    van.x["oil_psi"] = 41.26
+    self.assertEqual(van.report({})["oil_psi"], 41.3)
+
   def test_openpilot_only_steers(self):
     f = self.other_car(False).frame()
     self.assertEqual((f["who"], f["override"], f["op_long"], f["accel_cmd"], f["plan_mph"]), ("openpilot", False, False, None, None))
