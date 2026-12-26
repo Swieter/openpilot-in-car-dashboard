@@ -528,7 +528,7 @@ def make_handler(src, hub):
               return self.send(204, b"")
             if started and idle >= 5:
               return
-      except (BrokenPipeError, ConnectionResetError):
+      except OSError:      # the page was closed, or the device left the Wi-Fi
         pass
 
     def events(self):
@@ -553,7 +553,7 @@ def make_handler(src, hub):
             last_info = time.monotonic()
           self.wfile.write(msg.encode())
           self.wfile.flush()
-      except (BrokenPipeError, ConnectionResetError):
+      except OSError:      # the page was closed, or the device left the Wi-Fi
         pass
   return H
 
