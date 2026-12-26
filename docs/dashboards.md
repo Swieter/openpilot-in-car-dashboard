@@ -52,7 +52,9 @@ The steering wheel at its real angle, who is steering, and the speed of each whe
 
 The van from above: tire pressures and how much they changed this trip, doors, front seat belts, lights and turn signals. Below it are switches and warnings, including whether lane keeping is on, the gear picked with the shift paddles, and the message on the van's own dash (with a question mark if we haven't seen that one ourselves). Then come coolant, engine load, intake air, battery, fuel level, outside air and oil life.
 
-Fuel level is rough. Outside air reads high when parked with a warm engine. The van reports belts for the front seats only.
+Fuel level is approximate, to about a gallon, and a scan tool read about 5 points lower than this page. Turning and speeding up move the fuel around in the tank, so the page shows the middle reading of the last five minutes. Five minutes is this dashboard's choice, not a standard: on one drive it narrowed the swing from 13 points to 2. It starts over whenever the van has been off, so it is right again a few seconds after a fill-up.
+
+Outside air reads high when parked with a warm engine. The van reports belts for the front seats only.
 
 ### Trip
 

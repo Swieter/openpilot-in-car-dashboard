@@ -71,8 +71,9 @@ Very little. These numbers come from openpilot's own logs of 11 drives in Decemb
 
 - **The memory number is on the high side.** It includes openpilot's shared message memory, which many programs use at once. Split fairly, the dashboard's part was about 31 to 46 MB.
 - **Memory stayed flat for hours.** It ended two drives of more than four hours within 2 MB of where it began. On one later drive it stepped from 48 to 80 MB in the first 15 minutes and then held there through the next day. We don't know why. More open pages is one guess.
-- **Not measured:** the Cameras tab, which also passes the small video through, and how much each extra iPad or phone adds. We also have no matched drives with and without the dashboard, so we can't say what it does to temperature.
-- **Slightly older version.** These drives came just before a few small fixes to how rpm and g-force are read. We don't expect those to change the cost.
+- **The Cameras tab costs more,** because it also passes the small video through. On one drive with it open on an iPad and the phone page open too, the dashboard used 14% of one core instead of 8%, and 73 MB of memory instead of 48 MB. No camera frames were dropped, the driving model kept its usual speed, and the comma peaked at 72 °C with no heat warning.
+- **Not measured:** how much each extra iPad or phone adds. We also have no matched drives with and without the dashboard, so we can't say what it does to temperature.
+- **Slightly older version.** The 11 drives came just before a few small fixes to how rpm and g-force are read. We don't expect those to change the cost.
 
 You can measure your own. openpilot records the use of every program in each drive's log:
 

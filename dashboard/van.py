@@ -13,6 +13,13 @@ PSI_PER_COUNT = 2 * 0.1450377
 # 0.1 mL per count, times 1.045: over one tank-to-tank leg the counter gave 44.3 L against 46.3 L at the pump.
 GAL_PER_COUNT = 0.0001 / 3.785412 * 1.045
 TANK_GAL = 19.5
+# Fuel level: turning and speeding up push the fuel around, so the page shows the middle reading of the last few minutes.
+# Five minutes is our own choice, not a standard. Counted in seconds, because replay reads every message and live does not.
+FUEL_WINDOW_S = 300
+FUEL_FIRST_S = 5       # show something once there are this many seconds of readings
+FUEL_GAP_S = 20        # no readings this long = the van was off, perhaps at a pump: start over
+FUEL_FILL_S = 20       # standing still this long with at least FUEL_FILL_RAW more fuel = filled up with the van on: start over
+FUEL_FILL_RAW = 16     # about 2 gallons
 M_PER_MILE = 1609.344
 DAY_GAP_S = 4 * 3600   # van off this long ends the "all drives" totals; shorter stops (fuel, food) add up
 ADDRS = {0x335, 0x333, 0x324, 0x516, 0x374, 0x94, 0x305, 0x405, 0x37B,
@@ -38,6 +45,11 @@ def c_to_f(c):
   return c * 1.8 + 32
 
 
+def middle(xs):
+  xs = sorted(xs)
+  return xs[len(xs) // 2]
+
+
 def rnd(x, d):
   return None if x is None else round(x, d)
 
@@ -46,7 +58,9 @@ class Van:
   def __init__(self):
     self.x = {}          # latest readings
     self.sw = {}         # switches and warning lights, see _switches
-    self.fuel_lvl = deque(maxlen=600)   # raw fuel level, about a minute of it: it sloshes, so the page gets the median
+    self.fuel_lvl = deque()   # (time, raw fuel level), two a second at most, see _fuel
+    self.still_t = None       # standing still since
+    self.now = 0.0
     self.cpu_s = None    # smoothed processor load per core
     self.last_t = None   # carState clock
     self.new_day()
@@ -77,6 +91,7 @@ class Van:
     self.gmax = {"left": 0.0, "right": 0.0, "brake": 0.0, "gas": 0.0}   # most g felt each way since a reset or a new trip, above 3 mph
 
   def ingest(self, w, ev, t, v):
+    self.now = t
     if w == "carState":
       self._drive(t, v)
       self.x["door"] = bool(ev.carState.doorOpen)
@@ -193,7 +208,7 @@ class Van:
     sw = self.sw
     if a == 0x326 and len(d) >= 4:      # SCM_FEEDBACK
       sw.update(park_brake=(d[3] >> 5) & 1, main=(d[3] >> 4) & 1)
-      self.fuel_lvl.append(d[1])
+      self._fuel(self.now, d[1])
     elif a == 0x1A4 and len(d) >= 6:    # VSA_STATUS
       sw.update(vsa_off=(d[3] >> 4) & 1, brake_hold=(d[5] >> 5) & 1)
     elif a == 0x309 and len(d) >= 7:    # CAR_SPEED: LOCK_STATUS 1 unlocked, 2 locked
@@ -217,12 +232,31 @@ class Van:
 
   def _fuel_pct(self):
     """Rough fuel level. Raw runs backwards (higher = emptier); gallons used is about 0.122 x (raw - 53)."""
-    if len(self.fuel_lvl) < 50:
+    if not self.fuel_lvl or self.fuel_lvl[-1][0] - self.fuel_lvl[0][0] < FUEL_FIRST_S:
       return None
-    raw = sorted(self.fuel_lvl)[len(self.fuel_lvl) // 2]
+    raw = middle(r for _, r in self.fuel_lvl)
     return round(max(0.0, min(100.0, (1 - 0.122 * (raw - 53) / TANK_GAL) * 100)))
 
+  def _fuel(self, t, raw):
+    q = self.fuel_lvl
+    if q and not 0 <= t - q[-1][0] <= FUEL_GAP_S:
+      q.clear()
+    if not q or t - q[-1][0] >= 0.5:
+      q.append((t, raw))
+    while t - q[0][0] > FUEL_WINDOW_S:
+      q.popleft()
+    if self.still_t is not None and t - self.still_t >= FUEL_FILL_S:
+      new = [r for s, r in q if s > t - FUEL_FILL_S]
+      old = [r for s, r in q if s <= t - FUEL_FILL_S]
+      if old and middle(old) - middle(new) >= FUEL_FILL_RAW:   # raw runs backwards: lower is fuller
+        while q[0][0] <= t - FUEL_FILL_S:
+          q.popleft()
+
   def _drive(self, t, v):
+    if v.get("v_ego", 0.0) > 0.1:
+      self.still_t = None
+    elif self.still_t is None or t < self.still_t:
+      self.still_t = t
     if self.last_t is None or t - self.last_t > 120 or t < self.last_t:   # van was off: a new trip
       if self.last_t is None or t - self.last_t > DAY_GAP_S or t < self.last_t:   # off for hours (or the comma restarted): a new day
         self.new_day()

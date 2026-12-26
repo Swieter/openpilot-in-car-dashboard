@@ -136,6 +136,31 @@ class HondaSignals(unittest.TestCase):
     for code, text in ((0, None), (113, "low tire pressure"), (161, "door open?"), (200, "code 200")):
       self.assertEqual(self.van((0x374, 0, [60, 0, 0, 0, code, 0, 0, 0]))["dash_msg"], text)
 
+  def fuel(self, van, t0, seconds, raw, mph=0.0, hz=10):
+    log = server.load_schema()
+    for i in range(int(seconds * hz)):
+      t = t0 + i / hz
+      m = log.Event.new_message()
+      c = m.init("can", 1)[0]
+      c.address, c.src, c.dat = 0x326, 0, bytes([0, raw(t) if callable(raw) else raw, 0, 0, 0, 0, 0, 0])
+      van._drive(t, {"v_ego": mph / 2.237})
+      van.ingest("can", m.as_reader(), t, {})
+    return van._fuel_pct()
+
+  def test_fuel_level(self):
+    pct = lambda raw: round((1 - 0.122 * (raw - 53) / 19.5) * 100)
+    for hz in (10, 3):                                                     # replay and live read at different rates
+      van = Van()
+      self.assertIsNone(self.fuel(van, 0, 3, 140, hz=hz))
+      self.assertEqual(self.fuel(van, 3, 5, 140, hz=hz), pct(140))         # soon after starting
+      self.fuel(van, 8, 400, 140, 60, hz)
+      self.assertEqual(self.fuel(van, 408, 60, 165, 60, hz), pct(140))     # one long bend
+      self.assertEqual(self.fuel(van, 470, 30, 170, 0, hz), pct(140))      # stopped on a slope: not a fill-up
+      self.assertEqual(self.fuel(van, 900, 8, 30, 0, hz), 100)             # off for a while, filled up
+    van = Van()
+    self.fuel(van, 0, 300, 140, 60)
+    self.assertEqual(self.fuel(van, 300, 45, 60), pct(60))                 # filled up with the van left on
+
   def test_distance_bars(self):
     for raw, bars in ((0x40, 1), (0x80, 2), (0xC0, 3), (0, 4)):
       self.assertEqual(STOCK[0x30C](bytes([0, 0, 0, 0, 0, raw, 0, 0]))["acc_bars"], bars)

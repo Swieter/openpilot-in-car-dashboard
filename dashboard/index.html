@@ -394,7 +394,7 @@
 
   <div class="pane" id="t-van"><div id="vanwrap"><div id="vanpic"></div>
       <div><div class="cells" id="vangrid"></div>
-      <p class="note">Tire pressures, coolant and intake air were checked against the van's display and a scan tool, and engine load against a scan tool. Each tire was matched to its corner by test. Fuel level is rough: it sloshes, and it is worked out from two fill-ups. Outside temperature reads high when parked with a warm engine. The van reports belts for the front seats only.</p></div></div></div>
+      <p class="note">Tire pressures, coolant and intake air were checked against the van's display and a scan tool, and engine load against a scan tool. Each tire was matched to its corner by test. Fuel level is approximate, to about a gallon. Turning and speeding up move the fuel around, so this is the middle reading of the last five minutes. Outside temperature reads high when parked with a warm engine. The van reports belts for the front seats only.</p></div></div></div>
   <div class="pane" id="t-trip"><div id="tripwrap"><div class="chart" id="mapbox"><div class="hd"><span class="title">Route this trip</span><span class="key" id="mapkey"></span></div><div id="tripmap"></div></div>
       <div><div class="cells" id="gpsgrid"></div><div id="tripgrid"></div></div></div><p class="note">A trip starts when the van is turned on. Mpg and fuel are approximate: they come from the engine's fuel counter, corrected by 4.5% from one tank measured at the pump.</p></div>
   <div class="pane" id="t-cameras">
@@ -1015,8 +1015,8 @@ async function vanLoad() {
       + lamp('A/C' + (sw.compressor ? ' · compressor running' : ''), sw.ac) + lamp('Rear defrost', sw.defrost)
       + lamp('Wipers' + (sw.wiper_sw ? ' · ' + ['', 'intermittent', 'low', 'high'][sw.wiper_sw] : ''), wip) + lamp('Parking lights', sw.park_lights)
       + (d.dash_msg ? lamp('Dash says: ' + d.dash_msg, 1, 1) : '') + '</div>';
-    $('vangrid').innerHTML = lamps + '<h4>Engine and battery</h4>' + vg('Engine coolant', d.coolant_f, ' °F', 0, 260, 150, 220) + vg('Engine load', d.load, ' %', 0, 100, 0, 100) + vg('Air into engine', d.intake_f, ' °F', -20, 160, 0, 120) + vg('Battery, engine running', d.volts, ' V', 11, 16, 13.2, 14.8, 1)
-      + '<h4>Fuel, weather and service</h4>' + vg('Fuel level (rough)', d.fuel_pct, ' %', 0, 100, 15, 100) + vg('Outside air', d.outside_f, ' °F', -20, 120, 20, 100) + vg('Oil life', d.oil_life, ' %', 0, 100, 15, 100)
+    $('vangrid').innerHTML = lamps + '<h4>Engine and battery</h4>' + vg('Engine coolant', d.coolant_f, ' °F', 0, 260, 150, 220) + vg('Engine load', d.load, ' %', 0, 100, 0, 100) + vg('Air into engine', d.intake_f, ' °F', -20, 160, 0, 120) + vg('Battery, engine running', d.volts, ' V', 11, 16, 12.4, 14.8, 1)
+      + '<h4>Fuel, weather and service</h4>' + vg('Fuel level (approximate)', d.fuel_pct, ' %', 0, 100, 15, 100) + vg('Outside air', d.outside_f, ' °F', -20, 120, 20, 100) + vg('Oil life', d.oil_life, ' %', 0, 100, 15, 100)
       + (d.tpms_warning ? '<p class="note" style="color:var(--serious)">▲ Tire pressure warning is on</p>' : '');
     { const c = d.comma || {}, cpu = c.cpu && c.cpu.length ? c.cpu : null, avg = cpu ? cpu.reduce((a, b) => a + b, 0) / cpu.length : null, nerr = Object.keys(info.errors || {}).length;
       const hot = d.thermal && d.thermal !== 'ok' && d.thermal !== 'green';
