@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Odyssey">
+<meta name="theme-color" content="#101923">
+<link rel="icon" href="data:,">
+<title>Odyssey speeds</title>
+<style>
+  /* Phone page: one portrait screen for watching the speeds. Same colors as the big dashboard (see DESIGN.md):
+     light grey = you, green / cyan = the computer, blue = what the van did, purple = car ahead, pink = downshift.
+     A heads-up page: numbers to glance at, no chart to study (the charts are on the big dashboard). */
+  :root {
+    color-scheme: dark;
+    --bg: #101923; --surface: #1b2d3e; --border: #080c11; --grid: #2a4259;
+    --text: #ffffff; --text2: #d4d8dd; --text3: #a4abb6;
+    --you: #d4d8dd; --op: #56f000; --acc: #2dccff; --van: #4dacff; --lead: #938bdb; --mark: #c76ada;
+    --interactive: #4dacff; --serious: #ffb302; --critical: #ff3838;
+    --auto: var(--text3);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
+    font: 400 15px/1.25 Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+  /* Pinned to all four edges: fills the screen with or without Safari's bars. Not 100dvh: on iOS 26 that comes
+     up short and leaves an empty band at the bottom. From a Home Screen icon the page owns the whole screen, so
+     there the height is the full 100vh. The top padding keeps text 12px clear of the status bar, because iOS 26
+     softens (blurs) whatever page content sits right under it. */
+  body { position: fixed; inset: 0; display: flex; flex-direction: column;
+    padding: calc(env(safe-area-inset-top, 0px) + 12px) 10px max(8px, env(safe-area-inset-bottom)); gap: 8px; }
+  @media (display-mode: standalone) { body { bottom: auto; height: 100vh; } }
+  body.openpilot { --auto: var(--op); } body.acc { --auto: var(--acc); }
+  #top { display: flex; flex-direction: column; align-items: center; flex: none; }
+  /* the same gauge as the big dashboard's top bar: speed, RPM arc, MAX, gear, and the halo that says who is driving */
+  #gauge { width: min(56vw, 27dvh); height: min(56vw, 27dvh); flex: none; overflow: visible; margin: 10px 0 6px; }
+  #gauge text { fill: var(--text); font-family: inherit; text-anchor: middle; font-variant-numeric: tabular-nums; }
+  #g-halo { fill: none; stroke: #7f8a98; stroke-width: 3; }
+  body.openpilot #g-halo, body.acc #g-halo { stroke-width: 7; stroke: var(--auto); filter: drop-shadow(0 0 7px var(--auto)); }
+  body.override #g-halo { stroke-dasharray: 10 8; }
+  #g-track { fill: none; stroke: #0e1a26; stroke-width: 11; stroke-linecap: round; }
+  #g-rpm { fill: none; stroke: var(--van); stroke-width: 11; stroke-linecap: round; }
+  #g-gearbox { fill: #172635; stroke: #2b3b4d; }
+  #v-gear.down { fill: var(--bg); } #g-gearbox.down { fill: var(--mark); stroke: var(--mark); }   /* downshift: the whole gear box turns pink for 3 s */
+  #topr { width: 100%; display: grid; grid-template-columns: 1fr auto; align-items: baseline; column-gap: 8px; order: -1; }
+  #who { font-size: 30px; font-weight: 500; letter-spacing: .02em; line-height: 1.05; color: var(--text2); }
+  body.openpilot #who, body.acc #who { color: var(--auto); }
+  #sub { font-size: 16px; color: var(--text2); height: 28px; line-height: 28px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+  /* What is deciding the speed while openpilot drives. Colors follow the page's rule: grey = your set speed,
+     purple = the car ahead, green = the computer's own reading of the road. MODEL is the filled one, so it is the one that catches the eye. */
+  #sub .chip { display: inline-block; height: 24px; line-height: 22px; padding: 0 8px; margin-right: 8px; border-radius: 3px; border: 1px solid var(--k); color: var(--k);
+    font-size: 16px; font-weight: 500; letter-spacing: .04em; vertical-align: middle; }
+  #sub .chip.model { --k: var(--op); background: var(--op); color: var(--bg); }
+  #sub .chip.lead { --k: var(--lead); } #sub .chip.set { --k: var(--you); }
+  #conn { font-size: 13px; color: var(--text3); text-align: right; }
+  /* two views of the same page: the speeds, or the trip so far. Same outlined buttons; the one showing is filled. */
+  #tabs { display: flex; align-self: center; }
+  #tabs button { height: 36px; padding: 0 12px; border: 1px solid var(--interactive); background: transparent; color: var(--interactive);
+    font-family: inherit; font-size: 14px; font-weight: 500; letter-spacing: .03em; border-radius: 3px 0 0 3px; }
+  #tabs button + button { border-left: 0; border-radius: 0 3px 3px 0; }
+  #tabs button.on { background: var(--interactive); color: var(--bg); }
+  #conn.bad { color: var(--serious); }
+  /* compass: the direction of travel from the comma's GPS, under the live / van off word */
+  #compass { font-size: 22px; font-weight: 500; line-height: 36px; text-align: right; color: var(--text2); min-width: 2.2ch; letter-spacing: .02em; }
+  /* always two lines tall, so an alert appearing or leaving never moves anything below it */
+  #alert { font-size: 15px; color: var(--serious); line-height: 18px; height: 36px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  #alert.critical { color: var(--critical); }
+
+  #speeds { flex: 1; min-height: 0; position: relative; display: grid; grid-template-columns: 1.3fr 1fr; grid-template-rows: repeat(6, 1fr); grid-auto-flow: column; gap: 6px; }
+  /* every card the same: label on top, the number centered in what is left, sized from the card itself */
+  .sp { min-height: 0; overflow: hidden; display: flex; flex-direction: column; grid-column: 1; grid-row: span 2; container-type: size;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 5px 10px 6px; border-left: 5px solid var(--c); }
+  .sp.r1, .sp.r2 { grid-column: 2; grid-row: span 3; }
+  .sp .k { flex: none; font-size: 13px; color: var(--text2); letter-spacing: .03em; display: flex; justify-content: space-between; align-items: baseline; white-space: nowrap; }
+  .sp .k i { font-style: normal; color: var(--text3); font-size: 12px; }
+  .sp .mid { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .sp .v { font-size: clamp(36px, min(62cqh, 32cqw), 84px); font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; color: var(--c); text-align: center; white-space: nowrap; }
+  .sp .v small { font-size: .55em; font-weight: 400; display: inline-block; width: 1.55ch; text-align: left; }   /* the decimal: always the same width, so the three speeds line up digit for digit */
+  .sp.r1 .v, .sp.r2 .v { font-size: clamp(40px, min(36cqh, 36cqw), 84px); }
+  .sp .u { font-size: 17px; line-height: 1.25; color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #v-trend { font-size: 17px; font-weight: 500; height: 22px; color: var(--text); }
+  #v-trend.steady { color: var(--text3); font-weight: 400; }
+  /* Trip view: how long, how far, and who drove. Same cards, same you / Honda ACC / openpilot colors. */
+  #trip { flex: 1; min-height: 0; display: none; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 2.7fr 8px 3fr 2.3fr; gap: 6px; }
+  body.trip #trip { display: grid; } body.trip #speeds { display: none; }
+  body.trip #gauge { width: min(44vw, 20dvh); height: min(44vw, 20dvh); }   /* smaller gauge here: the trip numbers get the room */
+  #trip .sp { grid-column: auto; grid-row: auto; }
+  #trip .two { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; min-height: 0; }
+  #trip .two .v { font-size: clamp(24px, min(44cqh, 24cqw), 76px); }
+  #trip .w .v { font-size: clamp(20px, min(34cqh, 26cqw), 44px); }
+  #trip .u { font-size: 15px; }
+  #whobar { grid-column: 1 / -1; display: flex; border-radius: 3px; overflow: hidden; background: #0e1a26; }
+  #whobar i { display: block; height: 100%; } #whobar .man { background: var(--you); } #whobar .acc { background: var(--acc); } #whobar .op { background: var(--op); }
+  #trip #day { grid-column: 1 / -1; } #day .mid { flex-direction: row; justify-content: space-around; align-items: center; }
+  #day .mid > div { text-align: center; } #day b { display: block; font-size: clamp(18px, 32cqh, 34px); font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  #day span { font-size: 13px; color: var(--text3); }
+  #gas { flex-direction: row; align-items: stretch; gap: 8px; }
+  #gas > div:first-child { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #gas .v { color: var(--text); }
+  .sp.dash { border-left-style: dashed; } .sp.dot { border-left-style: dotted; }
+  #gasbar { width: 30px; flex: none; background: #0e1a26; border-radius: 3px; overflow: hidden; display: flex; align-items: flex-end; }
+  #gasbar div { width: 100%; height: 0; background: var(--auto); }
+  /* van off, or the comma out of reach: say so in words instead of showing dashes or old numbers */
+  #wait { position: absolute; inset: 0; z-index: 2; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    background: rgba(16, 25, 35, .93); border: 1px solid var(--grid); border-radius: 4px; text-align: center; padding: 0 22px; }
+  body.waiting #wait, body.lost #wait { display: flex; }
+  body.waiting #top, body.lost #top { opacity: .35; }
+  #wait b { font-size: 26px; font-weight: 500; } #wait span { font-size: 16px; color: var(--text2); line-height: 1.35; }
+  body.lost #wait b { color: var(--serious); }
+  #wait .dots { display: flex; gap: 8px; } #wait .dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--text3); animation: pulse 1.2s infinite; }
+  #wait .dots i:nth-child(2) { animation-delay: .2s; } #wait .dots i:nth-child(3) { animation-delay: .4s; }
+  @keyframes pulse { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+  #marks { flex: none; position: relative; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; height: clamp(100px, 13dvh, 108px); }
+  /* same outlined style as the big dashboard's buttons; not red and green, which already mean something here */
+  #marks button { border-radius: 3px; border: 1px solid var(--interactive); background: transparent; color: var(--interactive);
+    font-family: inherit; font-size: 24px; font-weight: 500; line-height: 1; letter-spacing: .03em; padding: 0; }
+  #marks button:active, #marks button.done { background: var(--interactive); color: var(--bg); }
+  #marks button.done { font-size: 17px; }
+  #marks button.fail { border-color: var(--serious); color: var(--serious); font-size: 17px; }
+  /* The choices cover the two buttons that were NOT tapped (two thirds of the row). The tapped button stays where it
+     is, so it can be tapped again at once. Nothing pops up over the numbers and nothing moves. */
+  .detail { position: absolute; top: 0; bottom: 0; display: grid; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 5px; padding-bottom: 5px; background: var(--bg); z-index: 3; }
+  .detail[hidden] { display: none; }
+  #d-mark { left: calc(33.333% + 3px); right: 0; }      /* MARK is the left button */
+  #d-van { left: 0; right: calc(33.333% + 3px); }       /* VAN is the right button */
+  #marks .detail button { font-size: 14px; letter-spacing: 0; }
+  #marks .detail button.done { font-size: 14px; }
+  .dbar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--interactive); transform-origin: left; }
+  .detail.run .dbar { animation: drain 8s linear forwards; }
+  @keyframes drain { to { transform: scaleX(0); } }
+  #saved { flex: none; font-size: 14px; color: var(--text3); text-align: center; height: 18px; white-space: nowrap; overflow: hidden; }
+  #saved.err { color: var(--serious); }
+</style>
+</head>
+<body class="manual">
+  <div id="top">
+    <svg id="gauge" viewBox="0 0 180 180">
+      <circle id="g-halo" cx="90" cy="90" r="85"/>
+      <path id="g-track" d="M 39.1 140.9 A 72 72 0 1 1 140.9 140.9"/>
+      <path id="g-rpm" d="M 39.1 140.9 A 72 72 0 1 1 140.9 140.9" stroke-dasharray="0 400"/>
+      <text id="v-act" x="90" y="98" font-size="58" font-weight="500">—</text>
+      <text x="90" y="116" font-size="12" style="fill:var(--text3)">mph</text>
+      <text id="g-set" x="90" y="135" font-size="14" font-weight="500" style="fill:var(--text2)">MAX —</text>
+      <rect id="g-gearbox" x="68" y="146" width="44" height="30" rx="3"/>
+      <text id="v-gear" x="90" y="169" font-size="24" font-weight="500">—</text>
+      <text id="v-rpm" x="90" y="50" font-size="11" style="fill:var(--text3)">— rpm</text>
+    </svg>
+    <div id="topr">
+      <div id="who">—</div>
+      <div id="tabs"><button id="tab-speeds" class="on">SPEEDS</button><button id="tab-trip">TRIP</button></div>
+      <div id="sub">&nbsp;</div>
+      <div id="conn">connecting…</div>
+      <div id="alert"></div>
+      <div id="compass"></div>
+    </div>
+  </div>
+
+  <div id="speeds">
+    <!-- left: the three speeds stacked, digits lined up, so a scan down the column shows them agreeing or drifting apart -->
+    <div class="sp dash" style="--c: var(--you)"><div class="k">MAX <i>you set</i></div><div class="mid"><div class="v" id="v-set">—</div></div></div>
+    <div class="sp dot" style="--c: var(--auto)"><div class="k">PLAN <i>in 2.5 s</i></div><div class="mid"><div class="v" id="v-plan">—</div></div></div>
+    <div class="sp" style="--c: var(--auto)"><div class="k">PCM_SPEED <i>to van</i></div><div class="mid"><div class="v" id="v-pcm">—</div></div></div>
+    <!-- right: the car ahead (its speed, how far, and whether the gap is shrinking or growing), then the gas the van is allowed -->
+    <div class="sp r1" style="--c: var(--lead)"><div class="k">CAR AHEAD <i>mph</i></div><div class="mid"><div class="v" id="v-lead">—</div><div class="u" id="v-leadft">&nbsp;</div><div id="v-trend">&nbsp;</div></div></div>
+    <div class="sp r2" id="gas" style="--c: var(--auto)"><div><div class="k">PCM_GAS</div><div class="mid"><div class="v" id="v-gas">—</div><div class="u">of 198</div></div></div><div id="gasbar"><div></div></div></div>
+    <div id="wait"><b id="wait-t">Waiting for the van</b><div class="dots"><i></i><i></i><i></i></div><span id="wait-s">Connected to the comma. The numbers appear when the van is on.</span></div>
+  </div>
+
+  <!-- Trip view: this drive (since the van was turned on), who drove it, and all drives since the last long stop -->
+  <div id="trip">
+    <div class="two">
+      <div class="sp" style="--c: var(--van)"><div class="k">TIME <i>this drive</i></div><div class="mid"><div class="v" id="t-time">—</div><div class="u" id="t-avg">&nbsp;</div></div></div>
+      <div class="sp" style="--c: var(--van)"><div class="k">MILES <i>this drive</i></div><div class="mid"><div class="v" id="t-miles">—</div><div class="u" id="t-mpg">&nbsp;</div></div></div>
+    </div>
+    <div id="whobar"><i class="man"></i><i class="acc"></i><i class="op"></i></div>
+    <div class="sp w" style="--c: var(--you)"><div class="k">YOU</div><div class="mid"><div class="v" id="w-man">—</div><div class="u" id="w-man-u">&nbsp;</div></div></div>
+    <div class="sp w" style="--c: var(--acc)"><div class="k">HONDA ACC</div><div class="mid"><div class="v" id="w-acc">—</div><div class="u" id="w-acc-u">&nbsp;</div></div></div>
+    <div class="sp w" style="--c: var(--op)"><div class="k">OPENPILOT</div><div class="mid"><div class="v" id="w-op">—</div><div class="u" id="w-op-u">&nbsp;</div></div></div>
+    <div class="sp" id="day" style="--c: var(--grid)"><div class="k">ALL DRIVES <i id="d-n">since the last long stop</i></div>
+      <div class="mid"><div><b id="d-time">—</b><span>time</span></div><div><b id="d-miles">—</b><span>miles</span></div><div><b id="d-op">—</b><span>of miles on openpilot</span></div></div></div>
+  </div>
+
+  <div id="marks">
+    <button class="main" id="b-mark" data-l="mark" data-done="MARKED ✓">MARK</button>
+    <button class="main" id="b-good" data-l="good" data-done="SAVED ✓">GOOD</button>
+    <button class="main" id="b-van" data-l="van" data-done="MARKED ✓">VAN</button>
+    <!-- For 8 s after MARK or VAN: say what it was, if there is time. It sits over the other two buttons (MARK is on the left and VAN on the right, so
+         each one's choices cover the two beside it), never over the numbers. More than one can be tapped. Ignored, it goes away and the mark stays plain. -->
+    <div class="detail" id="d-mark" hidden>
+      <button data-l="surge">SURGE</button><button data-l="slow">SLOW</button><button data-l="brake">BRAKE</button>
+      <button data-l="too_close">TOO CLOSE</button><button data-l="too_far">FAR BACK</button><button data-l="model">MODEL</button>
+      <div class="dbar"></div>
+    </div>
+    <div class="detail" id="d-van" hidden>
+      <button data-l="blind_spot">BLIND</button><button data-l="high_beams">BEAMS</button><button data-l="dash_light">DASH LIGHT</button>
+      <button data-l="washer">WASHER</button><button data-l="ac">A/C</button><button data-l="van_other">OTHER</button>
+      <div class="dbar"></div>
+    </div>
+  </div>
+  <div id="saved">MARK: how it drove · VAN: something on the van</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const fmt = (x, d = 0) => (x === null || x === undefined || Number.isNaN(x)) ? '—' : Number(x).toFixed(d);
+const css = n => getComputedStyle(document.body).getPropertyValue(n).trim();
+const WHO = { 'openpilot': ['OPENPILOT', 'openpilot'], 'stock ACC': ['HONDA ACC', 'acc'], 'manual': ['MANUAL', 'manual'] };
+// The van reports the set speed in whole km/h with the fraction dropped, so 82 mph arrives as 131 km/h = 81.4 mph.
+// Adding back the dropped part gives the whole mph that was set (131 -> 82, 123 -> 77, 80 -> 50, 99 -> 62).
+const setMph = x => x ? Math.floor((Math.round(x * 1.609344) + 1) / 1.609344) : null;
+const GEAR = g => g == null ? '—' : g === 10 ? 'R' : g === 0 ? 'P' : String(g);
+const RING = 2 * Math.PI * 72 * 0.75, RPM_MAX = 6000;
+const SPAN = 60;          // seconds of frames kept
+const HOLD_S = 1.0;
+let charge = null, chargeNext = null, chargeT = 0, subKey = null;
+let source = 'live', hist = [], lastRecv = 0, downAt = [], lastGear = null, gearFlash = 0;
+
+// Same rule as the big dashboard: a speed target far below our speed, or sent while braking, is openpilot's
+// code for "no gas", not a speed it wants.
+function derive(f) {
+  if (f._d) return f;
+  f._d = 1;
+  f.pcm_raw = f.pcm_speed_mph;
+  if (f.pcm_speed_mph != null && (f.pcm_speed_mph < f.mph - 6.7 || f.brake_auto > 0)) f.pcm_speed_mph = null;
+  return f;
+}
+
+function push(f) {
+  derive(f);
+  if (hist.length && f.t < hist[hist.length - 1].t - 0.5) { hist = []; downAt = []; lastGear = null; }   // replay jumped back
+  if (lastGear != null && f.gear != null && f.gear >= 1 && f.gear <= 9 && lastGear >= 1 && lastGear <= 9 && f.gear !== lastGear) {
+    if (f.gear < lastGear) { downAt.push(f.t); gearFlash = Date.now() + 3000; } else gearFlash = 0;
+  }
+  if (f.gear != null) lastGear = f.gear;
+  hist.push(f);
+  const cut = f.t - SPAN - 2;
+  while (hist.length && hist[0].t < cut) hist.shift();
+  while (downAt.length && downAt[0] < cut) downAt.shift();
+}
+
+function show(f) {
+  const who = f.who || f.mode || 'manual', w = WHO[who] || WHO.manual;
+  { const b = document.body.classList; b.remove('manual', 'openpilot', 'acc'); b.add(w[1]); b.toggle('override', !!f.override); }
+  $('who').textContent = w[0];
+  // In charge of speed: the planner's winning source. It flips about 11 times a minute on the highway and nearly half
+  // of those last under half a second (Dec 20 drives), so a new value has to last one second before the label changes.
+  const lim = who === 'openpilot' && !f.override ? f.limited_by || null : null;
+  if (lim !== chargeNext) { chargeNext = lim; chargeT = f.t; }
+  if (lim === null || charge === null || Math.abs(f.t - chargeT) >= HOLD_S) charge = chargeNext;
+  const C = { 'model': ['MODEL', 'model'], 'lead car': ['FOLLOWING', 'lead'], 'set speed': ['SET SPEED', 'set'] }[charge];
+  const key = f.override ? 'o' : C ? C[1] : '';
+  if (key !== subKey) { subKey = key;
+    $('sub').innerHTML = f.override ? 'you are pressing the gas' : C ? `<span class="chip ${C[1]}">${C[0]}</span>` : '&nbsp;'; }
+  const a = $('alert'); if (!tripNote) { a.textContent = f.alert || ''; a.className = f.alert_status === 'critical' ? 'critical' : ''; }
+  $('compass').textContent = f.heading == null ? '' : ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(f.heading / 45) % 8];
+  $('v-act').textContent = fmt(f.mph, 0);
+  $('g-set').textContent = 'MAX ' + (f.set_mph ? setMph(f.set_mph) : '—');
+  $('g-rpm').setAttribute('stroke-dasharray', (Math.min(1, (f.rpm || 0) / RPM_MAX) * RING).toFixed(1) + ' 400');
+  // whole number big, decimal small in a fixed-width slot: the three speeds line up digit for digit
+  const sp = (id, x, dec) => { const e = $(id); e.className = 'v';
+    if (x == null) { e.innerHTML = '—<small></small>'; return; }
+    const t = Number(x).toFixed(1).split('.'); e.innerHTML = (dec ? t[0] : Math.round(x)) + '<small>' + (dec ? '.' + t[1] : '') + '</small>'; };
+  sp('v-set', setMph(f.set_mph), false);
+  sp('v-plan', f.plan_mph, true);
+  sp('v-pcm', f.pcm_speed_mph, true);   // a dash while openpilot coasts or brakes: it is not asking for a speed then
+  $('v-lead').textContent = f.lead ? fmt(f.lead_mph) : '—';
+  $('v-leadft').textContent = f.lead ? fmt(f.lead_ft) + ' ft' : '\u00a0';
+  { // is the gap shrinking or growing? under 1 mph of difference counts as steady
+    const c = f.lead ? f.closing_mph : null, e = $('v-trend');
+    e.className = c != null && Math.abs(c) < 1 ? 'steady' : '';
+    e.textContent = c == null ? '\u00a0' : c >= 1 ? '↓ closing ' + Math.round(c) : c <= -1 ? '↑ pulling away ' + Math.round(-c) : 'gap steady'; }
+  $('v-gas').textContent = fmt(f.pcm_gas);
+  $('gasbar').firstElementChild.style.height = (f.pcm_gas == null ? 0 : Math.min(100, f.pcm_gas / 198 * 100)) + '%';
+  $('v-gear').textContent = GEAR(f.gear);
+  { const dn = Date.now() < gearFlash ? 'down' : ''; $('v-gear').setAttribute('class', dn); $('g-gearbox').setAttribute('class', dn); }
+  $('v-rpm').textContent = fmt(f.rpm, 0) + ' rpm';
+  }
+
+// Bookmarks: saved in the dashboard's own file on the comma. Nothing is sent to openpilot.
+// MARK (how it drove), VAN (something happened on the van, to find on the CAN bus) and GOOD each save at once.
+// For 8 s after MARK or VAN, the other two buttons' space offers words; each one tapped adds a line that says
+// what that mark was. The tapped button stays put and can be tapped again for another mark.
+const post = q => fetch('/bookmark?' + q, { method: 'POST' }).then(r => r.json()).then(j => { if (!j.ok) throw new Error(j.error || 'not saved'); return j; });
+const said = (t, err) => { const s = $('saved'); s.className = err ? 'err' : ''; s.textContent = t; };
+const clock = () => new Date().toLocaleTimeString();
+function flash(b, text, cls, ms) { const was = b.dataset.t || (b.dataset.t = b.textContent); b.classList.add(cls); b.textContent = text;
+  clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove('done', 'fail'); b.textContent = was; }, ms); }
+const WINDOW_MS = 8000;
+let open = null, detailTimer = 0;            // open = { panel, at } while choices are showing
+function closeDetail() { clearTimeout(detailTimer); if (open) { open.panel.hidden = true; open.panel.classList.remove('run'); for (const b of open.panel.querySelectorAll('button')) b.classList.remove('done'); } open = null; }
+function openDetail(panel, at) { closeDetail(); open = { panel, at }; panel.hidden = false; void panel.offsetWidth; panel.classList.add('run'); detailTimer = setTimeout(closeDetail, WINDOW_MS); }
+for (const b of document.querySelectorAll('#marks button.main')) {
+  let last = 0;
+  b.addEventListener('click', () => {
+    const good = b.dataset.l === 'good';
+    if (Date.now() - last < (good ? 2000 : 400)) return;     // a finger bounce is one mark; a deliberate second tap is a second mark
+    last = Date.now();
+    post('label=' + b.dataset.l).then(j => { flash(b, b.dataset.done, 'done', good ? 2000 : 900);
+      if (good) closeDetail(); else openDetail($(b.dataset.l === 'van' ? 'd-van' : 'd-mark'), j.at);
+      said((good ? 'Saved GOOD' : b.dataset.l === 'van' ? 'Van event marked' : 'Marked') + ' at ' + clock() + ' · ' + j.n + ' saved in all'); })
+      .catch(() => { flash(b, 'NOT SAVED', 'fail', 2500); said('Not saved. Check the connection and tap again.', true); });
+  });
+}
+for (const b of document.querySelectorAll('.detail button')) b.addEventListener('click', () => {
+  if (!open || b.classList.contains('done')) return;
+  const word = b.textContent; b.classList.add('done');                  // stays solid; more words can be tapped until the bar runs out
+  post('label=' + b.dataset.l + '&at=' + open.at).then(() => said('Added "' + word + '" at ' + clock()))
+    .catch(() => { b.classList.remove('done'); said('The mark is saved, but "' + word + '" was not added.', true); });
+});
+
+// Trip view. The numbers come from /van, the same ones the big dashboard's Trip tab shows; asked for once a
+// second and only while this view is showing.
+const hms = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = String(s % 60).padStart(2, '0');
+  return h ? h + ':' + String(m).padStart(2, '0') + ':' + ss : m + ':' + ss; };
+let tripTimer = 0;
+async function tripLoad() {
+  let d; try { d = await (await fetch('/van', { cache: 'no-store' })).json(); } catch (e) { return; }
+  const t = d.trip, day = d.day, K = [['manual', 'man'], ['stock ACC', 'acc'], ['openpilot', 'op']];
+  if (!t) return;
+  const tot = t.sec.manual + t.sec['stock ACC'] + t.sec.openpilot;
+  $('t-time').textContent = hms(tot);
+  $('t-miles').textContent = fmt(t.miles, 1);
+  $('t-avg').textContent = tot > 60 ? 'average ' + Math.round(t.miles / tot * 3600) + ' mph' : '\u00a0';
+  $('t-mpg').textContent = t.mpg != null ? 'about ' + fmt(t.mpg, 0) + ' mpg' : '\u00a0';
+  const bar = $('whobar').children;
+  K.forEach(([k, id], i) => { const pct = tot > 0 ? t.sec[k] / tot * 100 : 0;
+    bar[i].style.width = pct + '%';
+    $('w-' + id).textContent = hms(t.sec[k]);
+    $('w-' + id + '-u').textContent = fmt(t.mi[k], 1) + ' mi · ' + Math.round(pct) + '%'; });
+  if (day) { const ds = day.sec.manual + day.sec['stock ACC'] + day.sec.openpilot, dm = day.mi.manual + day.mi['stock ACC'] + day.mi.openpilot;
+    $('d-n').textContent = day.drives + (day.drives === 1 ? ' drive' : ' drives') + ' since the last long stop';
+    $('d-time').textContent = hms(ds); $('d-miles').textContent = fmt(dm, 1);
+    $('d-op').textContent = dm > 0.1 ? Math.round(day.mi.openpilot / dm * 100) + '%' : '—'; }
+}
+function view(name) {
+  const trip = name === 'trip';
+  document.body.classList.toggle('trip', trip);
+  $('tab-trip').classList.toggle('on', trip); $('tab-speeds').classList.toggle('on', !trip);
+  clearInterval(tripTimer); tripTimer = 0;
+  if (trip) { tripLoad(); tripTimer = setInterval(tripLoad, 1000); }
+}
+$('tab-speeds').addEventListener('click', () => view('speeds'));
+$('tab-trip').addEventListener('click', () => view('trip'));
+
+let tripNote = '';
+let carLive = true, lastAny = 0, started = Date.now(), quietSince = 0;
+function connect() {
+  const es = new EventSource('/events');
+  es.addEventListener('history', e => { hist = []; downAt = []; lastGear = null; for (const f of JSON.parse(e.data)) push(f); lastAny = Date.now(); if (hist.length) { lastRecv = lastAny; carLive = hist[hist.length - 1].car_live !== false; show(hist[hist.length - 1]); } });
+  es.onmessage = e => { const f = JSON.parse(e.data); push(f); lastRecv = lastAny = Date.now(); carLive = f.car_live !== false; show(f); };
+  es.addEventListener('info', e => { lastAny = Date.now(); const i = JSON.parse(e.data); source = i.source === 'replay' ? (i.loading ? 'loading…' : i.paused ? 'replay paused' : 'replay') : 'live'; });
+}
+// Three states, said in words: fine / van off (comma reachable, no fresh numbers) / comma out of reach.
+function health() {
+  const now = Date.now(), c = $('conn'), b = document.body;
+  const lost = lastAny ? now - lastAny > 4000 : now - started > 4000;
+  // "Waiting" must be true for 3 s in a row before the page says so, and one good frame clears it: a single late
+  // or odd frame never blanks the numbers while driving.
+  const quiet = !lost && source === 'live' && (!carLive || !lastRecv || now - lastRecv > 3000);
+  if (!quiet) quietSince = 0; else if (!quietSince) quietSince = now;
+  const waiting = quiet && (now - quietSince >= 3000 || !lastRecv);
+  b.classList.toggle('lost', lost); b.classList.toggle('waiting', waiting);
+  const replay = source !== 'live';
+  if (lost && replay) { $('wait-t').textContent = 'The replay stopped'; $('wait-s').textContent = 'Start it again on your computer. The page reconnects by itself.'; }
+  else if (lost) { $('wait-t').textContent = 'Can\u2019t reach the comma'; $('wait-s').textContent = 'Check that this device is on the comma\u2019s Wi-Fi. The page reconnects by itself.'; }
+  else if (waiting) { $('wait-t').textContent = 'Waiting for the van'; $('wait-s').textContent = 'Connected to the comma. The numbers appear when the van is on.'; }
+  // The Trip view keeps its numbers on screen (they are still true with the van off), so there the same news goes in
+  // the alert lines under the big word, where the speeds view has its overlay.
+  const note = !b.classList.contains('trip') ? '' : lost ? (replay ? 'The replay stopped.' : 'Can\u2019t reach the comma.') + ' These numbers are from before the connection dropped.' : waiting ? 'Van off. Trip totals are as of the last drive.' : '';
+  if (note !== tripNote) { tripNote = note; const a = $('alert'); a.textContent = note; a.className = ''; }
+  c.textContent = lost ? 'no connection' : waiting ? 'van off' : source; c.className = lost ? 'bad' : '';
+}
+setInterval(health, 500);
+connect();
+</script>
+</body>
+</html>

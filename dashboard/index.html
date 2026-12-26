@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="data:,">
+<title>Odyssey openpilot</title>
+<style>
+  /* Look and colors follow the Astro UX Design System (astrouxds.com) dark theme.
+     Values are copied from @astrouxds/tokens 1.14.0 so the page stays one self-contained file. */
+  :root {
+    color-scheme: dark;
+    --bg: #101923;            /* color-background-base-default */
+    --surface: #1b2d3e;       /* color-background-surface-default */
+    --header: #172635;        /* color-background-surface-header */
+    --gsb: #172635;           /* global status bar */
+    --border: #080c11;        /* darkblue-950, container borders */
+    --grid: #2a4259;
+    --text: #ffffff;          /* color-text-primary */
+    --text2: #d4d8dd;         /* color-text-secondary */
+    --text3: #a4abb6;         /* color-text-placeholder */
+    --interactive: #4dacff;   /* color-border-interactive-default */
+    /* chart series: Astro palette, never the status colors */
+    --s1: #4dacff;            /* brightblue-500: actual */
+    --s2: #e27545;            /* hotorange-400: openpilot command */
+    --s3: #009fa3;            /* teal-600: plan / set (always dashed) */
+    --s4: #938bdb;            /* purple-400: lead car */
+    --mark: #c76ada;          /* pink-300: downshift marker */
+    /* status colors: reserved for status only */
+    --off: #a4abb6; --standby: #2dccff; --normal: #56f000; --caution: #fce83a; --serious: #ffb302; --critical: #ff3838;
+    --radius: 3px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 400 15px/1.3 Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", sans-serif;
+    letter-spacing: .005em; -webkit-user-select: none; user-select: none; }
+  body { padding: 0 10px 10px; min-height: 100dvh; display: flex; flex-direction: column; }
+  body > * { flex: none; }
+  /* global status bar */
+  .bar { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; background: var(--gsb);
+    margin: 0 -10px 10px; padding: max(8px, env(safe-area-inset-top)) 14px 8px; border-bottom: 1px solid var(--border);
+    box-shadow: 0 4px 4px 1px rgba(0, 0, 0, .45); }
+  .app { font-size: 20px; font-weight: 500; letter-spacing: .02em; text-transform: uppercase; }
+  .app small { display: block; font-size: 11px; font-weight: 400; color: var(--text3); letter-spacing: .08em; }
+  /* status symbol + label: shape and color together, as Astro specifies */
+  .pill { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
+  .pill::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--off); }           /* off: grey ring */
+  .pill.stock::before { border-color: var(--standby); }                                                             /* standby: cyan ring */
+  .pill.openpilot::before { border: 0; background: var(--normal); }                                                 /* normal: green disc */
+  .big { font-size: 34px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .unit { font-size: 14px; color: var(--text3); font-weight: 400; margin-left: 4px; }
+  .muted { color: var(--text2); }
+  .muted b { color: var(--text); font-weight: 500; }
+  .alert { color: var(--text); font-weight: 500; display: inline-flex; align-items: center; gap: 8px; }
+  .alert:not(:empty)::before { content: ""; display: inline-block; margin-right: 8px; width: 12px; height: 12px; background: var(--caution); }               /* caution: yellow square */
+  .camtoggle { margin-left: auto; }
+  /* second header line has a fixed height, so text that comes and goes (pedals, alerts, notices) cannot move the layout */
+  .line2 { flex: 0 0 100%; display: flex; align-items: center; gap: 14px; height: 20px; margin-top: -8px; overflow: hidden; white-space: nowrap; }
+  .line2 .alert { overflow: hidden; text-overflow: ellipsis; display: inline-block; }
+  .line2 .src { margin-left: auto; }
+  .src { color: var(--text3); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+  .stale { color: var(--text); font-weight: 500; }
+  .stale::before { content: ""; display: inline-block; margin-right: 6px; border: 7px solid transparent; border-top: 0;
+    border-bottom: 12px solid var(--critical); }                                                                    /* critical: red triangle */
+  /* containers: header band over body, like rux-container */
+  .tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 8px; }
+  .tile, .chart { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; position: relative; }
+  .tile { min-height: 96px; }
+  .tile h3, .chart .hd { margin: 0; background: var(--header); border-bottom: 1px solid var(--border); padding: 5px 10px; }
+  .tile h3 { font-size: 12px; font-weight: 500; color: var(--text2); text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .v { font-size: 30px; font-weight: 500; font-variant-numeric: tabular-nums; padding: 4px 10px 0; }
+  .tile .sub { font-size: 13px; color: var(--text3); font-variant-numeric: tabular-nums; padding: 0 10px 6px; }
+  .tile .sub b { color: var(--text); font-weight: 500; }
+  #gear { font-size: 46px; line-height: 1.05; transition: color .2s; }
+  #gear.down { color: var(--mark); }
+  #gear.up { color: var(--s1); }
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .chart .hd { display: flex; gap: 14px; align-items: baseline; font-size: 13px; flex-wrap: wrap; }
+  .chart .hd .title { font-weight: 500; text-transform: uppercase; letter-spacing: .06em; font-size: 12px; color: var(--text2); margin-right: auto; }
+  .key { display: inline-flex; align-items: center; gap: 5px; color: var(--text2); }
+  .key i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+  .key i.dash { background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 7px) !important; height: 2px; }
+  .key i.tick { width: 2px; height: 12px; border-radius: 0; }
+  canvas { width: 100%; display: block; margin: 4px 0 2px; }
+  /* iPad landscape: fill the screen, 3 rows of 2 */
+  .tip { position: absolute; pointer-events: none; background: var(--header); border: 1px solid var(--interactive); border-radius: var(--radius);
+    padding: 4px 7px; font-size: 12px; white-space: nowrap; display: none; z-index: 2; font-variant-numeric: tabular-nums;
+    box-shadow: 0 4px 4px 1px rgba(0, 0, 0, .45); }
+  /* camera panel: off by default; when on it takes the place of the last chart so everything still fits */
+  .camtoggle { background: transparent; color: var(--interactive); border: 1px solid var(--interactive); border-radius: var(--radius);
+    padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 500; }
+  .camtoggle.sel { background: var(--interactive); color: #080c11; }
+  #camstage { position: relative; background: #000; aspect-ratio: 1.77; margin: 0 auto; overflow: hidden; }
+  /* never taller than the room left between the tabs and the replay bar, so the buttons always show */
+  #campanel:not(.full) #camstage { width: min(100%, calc(max(160px, 100dvh - 470px) * var(--cam-aspect, 1.77))); }
+  #camstage video, #camov { position: absolute; inset: 0; width: 100%; height: 100%; display: block; } #camstage video { object-fit: fill; }
+  #cambtns { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 10px 10px; } #cambtns button { min-height: 44px; padding: 0 16px; background: none; border: 1px solid var(--border); border-radius: 3px; color: var(--text2); font: inherit; font-size: 14px; cursor: pointer; }
+  #cambtns button.on { border-color: var(--s1); color: var(--text); background: #1b3a55; } #cambtns button::before { content: "○ "; } #cambtns button.on::before { content: "● "; color: var(--s1); }
+  #campanel.full { position: fixed; inset: 0; z-index: 60; margin: 0; background: #000; border: 0; } #campanel.full .hd { display: none; } #campanel.full { display: flex; flex-direction: column; justify-content: center; } #campanel.full #camstage { max-height: none; height: auto; width: min(100vw, calc((100dvh - 64px) * var(--cam-aspect, 1.77))); }
+  #camnote { position: absolute; left: 0; right: 0; top: 50%; text-align: center; color: var(--text3); font-size: 13px; pointer-events: none; }
+  .controls { display: none; gap: 6px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .controls.on { display: flex; }
+  /* replay bar: set apart from the live page so it is clear these controls are not part of what runs in the van */
+  .controls { background: #0b3a4d; border-top: 1px solid var(--standby); margin: auto -10px -10px; padding: 8px 14px max(8px, env(safe-area-inset-bottom)); position: sticky; bottom: 0; z-index: 5; }   /* same style as the top replay banner, edge to edge */
+  .rtag { font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--standby); margin-right: 6px; }
+  /* thin announcement banner across the very top, replay only */
+  #rbanner { display: none; margin: 0 -10px; padding: max(3px, env(safe-area-inset-top)) 14px 3px; background: #0b3a4d; border-bottom: 1px solid var(--standby);
+    color: var(--text); font-size: 13px; gap: 12px; align-items: center; white-space: nowrap; overflow: hidden; }
+  #rbanner.on { display: flex; }
+  #rbanner b { color: var(--standby); font-weight: 500; text-transform: uppercase; letter-spacing: .08em; }
+  #rinfo { font-variant-numeric: tabular-nums; }
+  #rbanner .rnote { margin-left: auto; color: var(--text2); }
+  @media (max-width: 900px) { .controls button { padding: 8px 9px; } }
+  .controls button { background: transparent; color: var(--interactive); border: 1px solid var(--interactive); border-radius: var(--radius);
+    padding: 8px 14px; font: inherit; font-size: 14px; font-weight: 500; }
+  .controls button:active { background: #1c3f5e; }
+  .controls button.sel { background: var(--interactive); color: #080c11; }
+  /* portrait (iPad upright) or narrow: one chart per row, sized so all six fit without scrolling */
+  @media (orientation: portrait), (max-width: 900px) {
+    .tiles { grid-template-columns: repeat(3, 1fr); }
+    .charts { grid-template-columns: 1fr; }
+  }
+
+  /* ===== top bar: fixed places, nothing appears or moves ===== */
+  .bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 0 14px; }
+  .tb-left { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .modes { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: #5d6876; }
+  .modes span { display: flex; align-items: center; gap: 7px; }
+  .modes span::before { content: ""; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #5d6876; box-sizing: border-box; }
+  .modes .on { color: var(--text); }
+  .modes .m-man.on::before { border-color: var(--off); }
+  .modes .m-acc.on::before { border-color: var(--standby); }
+  .modes .m-op.on::before { border: 0; background: var(--normal); }
+  .tb-left .k { font-size: 12px; color: var(--text3); text-transform: uppercase; letter-spacing: .06em; }
+  #who { font-size: 30px; font-weight: 500; letter-spacing: .02em; line-height: 1.05; color: var(--text2); }
+  #who.op { color: var(--normal); } #who.acc { color: var(--standby); } #whosub { font-size: 13px; color: var(--text3); min-height: 17px; }
+  .tb-left { gap: 4px !important; justify-content: center; }
+  /* openpilot's own message: sits under the small line, in a space that is always reserved so nothing jumps.
+     Plain for information, amber triangle for "take control", red for critical (Astro status colours + shape). */
+  #alertbox { min-height: 52px; margin-top: 4px; }
+  .tb-left { position: relative; align-self: stretch; } #odo { position: absolute; left: 0; bottom: 0; font-size: 12px; color: var(--text3); font-variant-numeric: tabular-nums; letter-spacing: .03em; }
+  #alert { font-size: 15px; font-weight: 500; line-height: 1.25; color: var(--text); } #alert2 { font-size: 12.5px; line-height: 1.25; color: var(--text2); max-height: 32px; overflow: hidden; }
+  .tb-left.userPrompt #alert { color: var(--serious); } .tb-left.userPrompt #alert::before { content: "▲ "; }
+  .tb-left.critical #alert { color: var(--critical); } .tb-left.critical #alert::before { content: "◆ "; }
+  .lights { display: flex; gap: 10px; align-items: center; }
+  .lights svg { width: 24px; height: 24px; fill: #3a4756; }
+  .lights .on { fill: var(--text); }
+  .lights .blink.on { fill: var(--normal); }
+  .tb-mid { display: flex; align-items: center; gap: 14px; }
+  .pedal { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; letter-spacing: .08em; color: var(--text3); }
+  .pedal .lanes { display: flex; gap: 4px; }
+  .pedal .lbl { display: flex; gap: 4px; font-size: 9px; letter-spacing: .04em; color: #7d8794; } .pedal .lbl span { width: 24px; text-align: center; }
+  .pedal .track { position: relative; width: 24px; height: 138px; background: #0e1a26; border: 1px solid #2b3b4d; border-radius: var(--radius); overflow: hidden; }
+  .pedal .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: var(--text2); }
+  .pedal .fill.auto { background: var(--off); }
+  .tb-mid.op .fill.auto { background: var(--normal); }
+  .tb-mid.acc .fill.auto { background: var(--standby); }
+  #gauge { width: 196px; height: 196px; display: block; overflow: visible; }
+  #gauge text { fill: var(--text); font-family: inherit; text-anchor: middle; font-variant-numeric: tabular-nums; }
+  #g-halo { fill: none; stroke: #7f8a98; stroke-width: 3; }   /* manual: thin grey ring, no glow */
+  #gauge.op #g-halo, #gauge.acc #g-halo { stroke-width: 7; }
+  .heldnote { display: none; color: var(--standby); } body.held .heldnote { display: inline; } body.held .tapnote { display: none; } .tapnote { color: var(--text3); margin-left: auto; } .heldnote { margin-left: auto; }
+  #gauge.op #g-halo { stroke: var(--normal); filter: drop-shadow(0 0 7px var(--normal)); }
+  #gauge.acc #g-halo { stroke: var(--standby); filter: drop-shadow(0 0 7px var(--standby)); }
+  #gauge.override #g-halo { stroke-dasharray: 10 8; }   /* engaged, but the driver's foot is overriding */
+  #g-track { fill: none; stroke: #0e1a26; stroke-width: 11; stroke-linecap: round; }
+  #g-rpm { fill: none; stroke: var(--s1); stroke-width: 11; stroke-linecap: round; }
+  #g-gearbox { fill: var(--gsb); stroke: #2b3b4d; }
+  #g-gear.down { fill: var(--mark); } #g-gear.up { fill: var(--s1); }
+  .tb-right { justify-self: end; text-align: right; font-variant-numeric: tabular-nums; min-width: 132px; }
+  .tb-right.none { opacity: .35; }
+  .tb-right h4 { margin: 0 0 2px; font-size: 11px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--text3); }
+  .tb-right .ft { font-size: 34px; font-weight: 500; line-height: 1.05; }
+  .tb-right .row { font-size: 14px; color: var(--text2); }
+  .tb-right .row b { color: var(--text); font-weight: 500; font-size: 17px; }
+  .line2 { grid-column: 1 / -1; margin-top: 4px; }
+  .line2 .lim { color: var(--text3); font-size: 13px; }
+  .line2 .lim b { color: var(--text); font-weight: 500; }
+  /* ===== tabs ===== */
+  .tabs { display: flex; margin: -10px -10px 8px; background: var(--header); border-bottom: 1px solid var(--border); overflow-x: auto; }
+  .tabs button { flex: 1 0 auto; background: transparent; border: 0; border-bottom: 3px solid transparent; color: var(--text2); font: inherit; font-size: 14px; font-weight: 500;
+    letter-spacing: .04em; padding: 10px 12px 8px; }
+  .tabs button.sel { color: var(--text); border-bottom-color: var(--interactive); }
+  .pane { display: none; flex: 1 0 auto; }
+  .pane.on { display: flex; flex-direction: column; }
+  /* van off, or the comma out of reach: the same words as the phone page. Tabs that show the drive give way to this
+     card; Van, Trip and Comma keep their numbers and say it in the top bar. */
+  #wait { display: none; flex: 1 0 auto; min-height: 320px; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+    background: rgba(16, 25, 35, .93); border: 1px solid var(--grid); border-radius: 4px; text-align: center; padding: 0 22px; }
+  body.waiting.driving #wait, body.lost.driving #wait { display: flex; }
+  body.waiting.driving .pane, body.lost.driving .pane { display: none; }
+  body.waiting #tbmid, body.lost #tbmid, body.waiting #leadbox, body.lost #leadbox, body.waiting #who, body.lost #who, body.waiting #whosub, body.lost #whosub { opacity: .35; }
+  #wait b { font-size: 30px; font-weight: 500; } #wait span { font-size: 17px; color: var(--text2); line-height: 1.35; }
+  body.lost #wait b, .src .bad { color: var(--serious); }
+  #wait .dots { display: flex; gap: 8px; } #wait .dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--text3); animation: pulse 1.2s infinite; }
+  #wait .dots i:nth-child(2) { animation-delay: .2s; } #wait .dots i:nth-child(3) { animation-delay: .4s; }
+  @keyframes pulse { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+  .pane .charts { flex: 1 0 auto; grid-auto-rows: minmax(104px, 1fr); }
+  .chart { display: flex; flex-direction: column; }
+  .chart canvas { flex: 1 1 0; height: 0; min-height: 0; }
+  .statrow { display: flex; gap: 18px; flex-wrap: wrap; color: var(--text3); font-size: 13px; margin: 0 2px 8px; }
+  .statrow b { color: var(--text); font-weight: 500; }
+  .grid4 { grid-template-columns: repeat(4, 1fr); }
+  .cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+  .cells > div { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; }
+  .cells .k { font-size: 12px; color: var(--text3); text-transform: uppercase; letter-spacing: .05em; } .cells .n { font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .cells .n .k { text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 400; }
+  .cells .warn { color: var(--serious); }
+  .note { color: var(--text3); font-size: 13px; margin: 10px 2px; }
+  .soon { border: 1px dashed #2b3b4d; border-radius: var(--radius); color: var(--text3); padding: 14px; margin-top: 8px; font-size: 14px; }
+  #gwrap { display: flex; flex-direction: column; align-items: center; padding: 0 12px 10px; } #gball { flex: none; }
+  @media (max-width: 600px) { #gwrap { flex-wrap: wrap; } }
+  #gball { width: min(460px, 37dvh, 92vw); height: min(460px, 37dvh, 92vw); display: block; margin: 8px; }
+  #gfoot { display: flex; align-items: center; gap: 18px; font-size: 13px; color: var(--text2); } .mini { margin-top: 2px; min-height: 44px; padding: 0 14px; background: none; border: 1px solid var(--border); border-radius: 3px; color: var(--s1); font: inherit; font-size: 13px; cursor: pointer; }
+  #gcharts, #scharts { grid-template-columns: 1fr; margin-top: 8px; grid-auto-rows: minmax(130px, 1fr); }
+  #vanwrap { display: flex; gap: 18px; align-items: flex-start; } #vanwrap > div:last-child { flex: 1 1 0; min-width: 0; }
+  #vanpic { flex: none; } #vanpic svg { display: block; height: max(300px, min(600px, calc(100dvh - 370px))); width: auto; }
+  @media (orientation: portrait) { #vanwrap { flex-direction: column; align-items: stretch; } #vanpic svg { height: max(300px, min(560px, 46dvh)); margin: 0 auto; } #vanwrap > div:last-child { flex: none; } }
+  #vanpic text { fill: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; } #vanpic .sm { fill: var(--text3); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; }
+  #vanpic .body { fill: #1b2d3e; stroke: #5a6b7d; stroke-width: 2; } #vanpic .glass { fill: #0d151d; stroke: #3a4a5b; }
+  #vanpic .tire { fill: #0d151d; stroke: #8494a6; stroke-width: 2; } #vanpic .tire.warn { stroke: var(--serious); }
+  #vanpic .door { stroke: #5a6b7d; stroke-width: 3; stroke-linecap: round; fill: none; } #vanpic .door.open { stroke: var(--serious); stroke-width: 5; }
+  #vanpic .seat { fill: #223a50; stroke: #5a6b7d; stroke-width: 1.5; } #vanpic .seat.nodata { fill: none; stroke-dasharray: 3 3; stroke: #3a4a5b; }
+  #vanpic .seat.ok { fill: #2a4259; stroke: var(--text2); } #vanpic .seat.bad { fill: #3d2c05; stroke: var(--serious); stroke-width: 2.5; }
+  #vanpic .strap { stroke: var(--text2); stroke-width: 3; stroke-linecap: round; } #vanpic .beam { fill: #fff6c8; } #vanpic .sig { fill: #2a3847; } #vanpic .sig.on { fill: var(--normal); } #vanpic .tail { fill: #4a2326; } #vanpic .tail.on { fill: #ff3838; filter: drop-shadow(0 0 6px #ff3838); } #vanpic .rev { fill: #3a4a5b; } #vanpic .rev.on { fill: #fff; filter: drop-shadow(0 0 5px #fff); }
+  .lamps { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 4px 10px; } .lamp { padding: 6px 12px; border: 1px solid var(--border); border-radius: 3px; font-size: 13px; color: var(--text3); opacity: .55; } .lamp.na { border-style: dashed; }
+  .lamp.on { opacity: 1; color: var(--text); border-color: var(--s1); background: #1b3a55; } .lamp.warn { opacity: 1; color: var(--serious); border-color: var(--serious); background: #3d2c05; }
+  .vg { display: grid; grid-template-columns: 150px 1fr 76px; gap: 4px 12px; align-items: center; padding: 7px 4px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--text2); } .vg .v { text-align: right; color: var(--text); font-size: 17px; font-variant-numeric: tabular-nums; }
+  .vg .trk { position: relative; height: 10px; background: #0d151d; border-radius: 3px; } .vg .ok { position: absolute; top: 0; bottom: 0; background: #2f4d68; border-radius: 2px; } .vg .mk { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; background: var(--s1); border-radius: 2px; }
+  #commagrid { display: block; } #commagrid h4 { margin: 10px 4px 2px; font-size: 12px; font-weight: 500; color: var(--text3); text-transform: uppercase; letter-spacing: .06em; } .vg { grid-template-columns: minmax(150px, 34%) 1fr 76px; }
+  .cores { display: flex; align-items: flex-end; gap: 4px; height: 34px; padding: 4px 4px 6px calc(34% + 16px); border-bottom: 1px solid var(--border); } .cores i { width: 14px; height: 100%; background: #0d151d; border-radius: 2px; display: flex; align-items: flex-end; } .cores b { display: block; width: 100%; background: var(--s1); border-radius: 2px; } .cores span { font-size: 11px; color: var(--text3); margin-left: 8px; align-self: center; }
+  svg.trace { display: block; width: 100%; height: auto; margin-top: 4px; } svg.trace text { fill: var(--text3); font-size: 12px; }
+  .vg .ends { grid-column: 2; display: flex; justify-content: space-between; font-size: 11px; color: var(--text3); margin-top: -2px; } #vangrid { display: block; } #vangrid h4 { margin: 4px 4px 2px; font-size: 12px; font-weight: 500; color: var(--text3); text-transform: uppercase; letter-spacing: .06em; }
+  #vanpic .lamp { fill: #3a4a5b; } #vanpic .lamp.on { fill: #fff6c8; }
+  #vanpic .warnt { fill: var(--serious); font-size: 12px; font-weight: 500; letter-spacing: .04em; }
+  @media (orientation: landscape) and (min-width: 901px) { #t-gforce.on, #t-steering.on { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; align-items: start; } #gcharts, #scharts { margin-top: 0; align-self: stretch; min-height: calc(100dvh - 400px); } #motion2 { margin-top: 0; } #t-steering.on { grid-template-columns: 3fr 2fr; }
+    #gball { width: min(400px, calc(100dvh - 470px)); height: min(400px, calc(100dvh - 470px)); } }
+  .modes.row { flex-direction: row; gap: 14px; margin-top: 4px; }
+  #sw-you.on::before { border: 0; background: var(--text2); }
+  #motion2 { display: flex; gap: 12px; margin-top: 0; align-items: stretch; }
+  .mbox { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; align-items: center; }
+  .mbox.grow { flex: 1 1 0; min-width: 0; } .mbox .k { align-self: flex-start; font-size: 12px; color: var(--text3); text-transform: uppercase; letter-spacing: .05em; }
+  .mbox .big { font-size: 26px; font-weight: 500; font-variant-numeric: tabular-nums; } .mbox .k2 { font-size: 13px; color: var(--text3); min-height: 18px; }
+  #swheel { width: min(230px, 24dvh); height: min(230px, 24dvh); margin: 6px 14px; } #sw-g { transition: transform .12s linear; }
+  #wheelpic svg { display: block; height: min(250px, 26dvh); width: auto; max-width: 100%; }
+  #wheelpic text { fill: var(--text); font-size: 17px; font-variant-numeric: tabular-nums; } #wheelpic .sm { fill: var(--text3); font-size: 12px; }
+  #wheelpic .body { fill: #172635; stroke: #5a6b7d; stroke-width: 2; } #wheelpic .tire { fill: #0d151d; stroke: #8494a6; stroke-width: 2; }
+  #wheelpic .trk { fill: #0d151d; } #wheelpic .dif { fill: var(--s1); } #wheelpic .dif.slow { fill: #5a6b7d; } #wheelpic .mid { stroke: #5a6b7d; stroke-width: 1; }
+  #scopebox { display: flex; flex-direction: column; }
+  #scope { height: max(340px, min(560px, 46dvh)); position: relative; } #scope svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #aimrow { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 6px 10px 0; min-height: 34px; }
+  #aimrow .k { font-size: 12px; color: var(--text3); text-transform: uppercase; letter-spacing: .05em; } #aimrow .big { font-size: 22px; font-weight: 500; color: var(--normal); font-variant-numeric: tabular-nums; }
+  #aimrow .k2 { font-size: 13px; color: var(--text2); } #scopekey { padding: 4px 10px 8px; }
+  /* i button + small pop-up: put class "haspop" on the card, an .info button in its header and a .pop right after the header */
+  .haspop { position: relative; } .info.corner { position: absolute; top: 0; right: 0; margin: 0; }
+  .haspop > .hd { align-items: center; }
+  .info { margin: -14px -8px -14px 0; width: 44px; height: 44px; padding: 0; background: none; border: 0; color: var(--s1); font: inherit; cursor: pointer; display: flex; align-items: center; justify-content: center; align-self: center; }
+  .info { font-size: 0; } .info::after { content: "i"; font-size: 13px; font-weight: 600; font-style: italic; font-family: Georgia, serif; width: 22px; height: 22px; line-height: 20px; border: 1.5px solid var(--s1); border-radius: 50%; text-align: center; box-sizing: border-box; }
+  .info[aria-expanded=true]::after { background: var(--s1); color: #0b1a26; }
+  .pop { position: absolute; z-index: 20; top: 32px; right: 8px; width: min(360px, calc(100% - 16px)); background: var(--header); border: 1px solid var(--s1); border-radius: 4px; padding: 12px 40px 12px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.5); font-size: 13.5px; line-height: 1.45; color: var(--text); }
+  .pop[hidden] { display: none; } .pop p { margin: 0 0 8px; } .pop p:last-child { margin: 0; }
+  .popx { position: absolute; top: 0; right: 0; width: 44px; height: 44px; background: none; border: 0; color: var(--text2); font-size: 22px; cursor: pointer; }
+  .lg.aimline { width: 18px; height: 0; border-top: 2px dashed var(--normal); border-radius: 0; background: none; }
+  #fcharts { grid-template-columns: 1fr; margin-top: 8px; grid-auto-rows: minmax(120px, 1fr); }
+  h4.trouble { margin: 14px 2px 6px; font-size: 12px; font-weight: 500; color: var(--text3); text-transform: uppercase; letter-spacing: .06em; }
+  @media (orientation: landscape) and (min-width: 901px) { #t-following.on { display: grid; grid-template-columns: 46% 1fr; gap: 0 10px; align-content: start; }
+    #scopebox { grid-column: 1; grid-row: 1 / span 3; } #fcharts { grid-column: 2; margin-top: 0; } h4.trouble, #troublegrid, #t-following > .note { grid-column: 2; }
+    #scope { height: max(280px, calc(100dvh - 500px)); } #scopekey { gap: 4px 10px; font-size: 11.5px; } }
+  #scope text { fill: var(--text3); font-size: 12.5px; paint-order: stroke; stroke: #1a2a3b; stroke-width: 4px; stroke-linejoin: round; font-variant-numeric: tabular-nums; } #scope .lbl { fill: var(--text); font-size: 15px; font-weight: 500; }
+  #scope .ring { stroke: var(--grid); stroke-width: 1; } #scope .van { fill: var(--s1); }
+  #scope .same { fill: var(--s1); } #scope .onc { fill: var(--s2); } #scope .still { fill: #6b7889; } #scope .lead { fill: var(--s4); stroke: #fff; stroke-width: 2; }
+  #scope .aim { stroke: var(--normal); stroke-width: 2; stroke-dasharray: 7 5; } #scope .aimt { fill: var(--normal); font-size: 13px; } #scope .soft { opacity: .45; }
+  #scope .tail { stroke-width: 2.5; stroke-linecap: round; } #scope .cone { fill: #4dacff; opacity: .05; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 6px 8px 0; font-size: 12px; color: var(--text2); } .legend span { display: flex; align-items: center; gap: 6px; }
+  .lg { width: 11px; height: 11px; border-radius: 50%; display: inline-block; } .lg.lead { background: var(--s4); box-shadow: 0 0 0 2px #fff; } .lg.same { background: var(--s1); }
+  .lg.onc { background: var(--s2); border-radius: 0; transform: rotate(45deg); } .lg.still { background: #6b7889; width: 7px; height: 7px; border-radius: 1px; }
+  #tripwrap { display: flex; flex-direction: column; gap: 8px; } #mapbox { display: flex; flex-direction: column; }
+  #tripmap { height: max(200px, min(420px, 27dvh)); position: relative; } #tripmap svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  @media (orientation: landscape) and (min-width: 901px) { #tripwrap { flex-direction: row; align-items: flex-start; } #mapbox { flex: 0 0 42%; } #tripwrap > div:last-child { flex: 1 1 0; min-width: 0; } #tripmap { height: max(220px, calc(100dvh - 440px)); } #t-trip .cells > div { padding: 5px 9px; } #t-trip .cells .n { font-size: 18px; } }
+  #tripmap .path { fill: none; stroke: var(--s1); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  #tripmap text { fill: var(--text3); font-size: 12px; } #tripmap .start { fill: var(--bg); stroke: var(--text2); stroke-width: 2; } #tripmap .me { fill: #fff; stroke: var(--s1); stroke-width: 2; }
+  #tripgrid h4 { margin: 12px 2px 5px; font-size: 12px; font-weight: 500; color: var(--text3); text-transform: uppercase; letter-spacing: .06em; }
+  .whobar { display: flex; height: 10px; border-radius: 3px; overflow: hidden; background: #0d151d; margin-bottom: 6px; gap: 2px; } .whobar i { display: block; } .whobar .man { background: var(--text2); } .whobar .acc { background: var(--standby); } .whobar .op { background: var(--normal); }
+  .whocells > div { border-top-width: 3px; } .whocells .man { border-top-color: var(--text2); } .whocells .acc { border-top-color: var(--standby); } .whocells .op { border-top-color: var(--normal); }
+  #tripmap .scale { stroke: var(--text3); stroke-width: 2; }
+  #campanel { display: flex; flex-direction: column; }
+  @media (orientation: portrait), (max-width: 900px) { .grid4 { grid-template-columns: repeat(2, 1fr); } .tiles { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+  <div id="rbanner"><b>Replay</b><span id="rinfo"></span><span class="rnote">recorded drive, not live</span></div>
+  <div class="bar">
+    <div class="tb-left">
+      <div class="k">Driving now</div>
+      <div id="who" class="man">MANUAL</div>
+      <div id="whosub">&nbsp;</div>
+      <div id="alertbox"><div id="alert"></div><div id="alert2"></div></div>
+      <div id="odo"></div>
+    </div>
+    <div class="tb-mid" id="tbmid">
+      <div class="pedal"><div class="lanes"><div class="track"><div class="fill" id="p-brake"></div></div><div class="track"><div class="fill auto" id="p-brakeauto"></div></div></div><div class="lbl"><span>YOU</span><span>AUTO</span></div>BRAKE</div>
+      <svg id="gauge" viewBox="0 0 180 180">
+        <circle id="g-halo" cx="90" cy="90" r="85"/>
+        <path id="g-track" d="M 39.1 140.9 A 72 72 0 1 1 140.9 140.9"/>
+        <path id="g-rpm" d="M 39.1 140.9 A 72 72 0 1 1 140.9 140.9" stroke-dasharray="0 400"/>
+        <text id="mph" x="90" y="98" font-size="58" font-weight="500">—</text>
+        <text x="90" y="116" font-size="12" style="fill:var(--text3)">mph</text>
+        <text id="set" x="90" y="135" font-size="14" font-weight="500" style="fill:var(--text2)">MAX —</text>
+        <rect id="g-gearbox" x="68" y="146" width="44" height="30" rx="3"/>
+        <text id="g-gear" x="90" y="169" font-size="24" font-weight="500">—</text>
+        <text id="g-rpmtxt" x="90" y="50" font-size="11" style="fill:var(--text3)">— rpm</text>
+      </svg>
+      <div class="pedal"><div class="lanes"><div class="track"><div class="fill" id="p-gas"></div></div><div class="track"><div class="fill auto" id="p-gasauto"></div></div></div><div class="lbl"><span>YOU</span><span>AUTO</span></div>GAS</div>
+    </div>
+    <div class="tb-right none" id="leadbox">
+      <h4>Car ahead</h4>
+      <div class="ft"><span id="ld">—</span><span class="unit">ft</span></div>
+      <div class="row"><b id="gap">—</b> s gap</div>
+      <div class="row">closing <b id="cl">—</b> mph</div>
+    </div>
+    <div class="line2"><span class="lim" hidden>limited by <b id="limit">—</b></span><span class="src" id="src">connecting…</span></div>
+  </div>
+
+  <div class="tabs" id="tabs">
+    <button data-tab="drive" class="sel">Drive</button><button data-tab="following">Following</button><button data-tab="gforce">G-force</button><button data-tab="steering">Steering</button>
+    <button data-tab="van">Van</button><button data-tab="trip">Trip</button><button data-tab="cameras">Cameras</button><button data-tab="comma">Comma</button>
+  </div>
+
+  <div id="wait"><b id="wait-t">Waiting for the van</b><div class="dots"><i></i><i></i><i></i></div><span id="wait-s">Connected to the comma. The numbers appear when the van is on.</span></div>
+
+  <div class="pane on" id="t-drive">
+    <div class="statrow"><span>Shifts, last 60 s: <b id="dn">0</b> down · <b id="up">0</b> up</span><span>ECON <b id="tq">—</b></span><span>Converter <b id="slip">—</b></span><span hidden>Throttle <b id="cgas">—</b></span><span hidden>Gas pedal <b id="pedal">—</b></span><span class="tapnote">Tap a chart to hold it and read values</span><span class="heldnote">Charts held. Tap a chart to resume.</span></div>
+    <div class="charts">
+      <div class="chart" data-c="gas"><div class="hd"><span class="title">Gas ▲ and brake ▼, % of range</span><span class="key"><i style="background:var(--text2)"></i>YOU</span><span class="key"><i style="background:linear-gradient(90deg,var(--normal) 50%,var(--standby) 50%)"></i>AUTO</span></div><canvas></canvas><div class="tip"></div></div>
+      <div class="chart" data-c="gear"><div class="hd"><span class="title">Gear</span><span class="key"><i style="background:var(--s1)"></i>gear</span><span class="key"><b style="color:var(--mark)">▼</b> downshift</span><span class="key"><b style="color:#8494a6">▲</b> upshift</span></div><canvas></canvas><div class="tip"></div></div>
+      <div class="chart" data-c="rpm"><div class="hd"><span class="title">Engine RPM</span><span class="key"><i style="background:var(--s1)"></i>engine</span><span class="key"><i class="dash" style="color:var(--s1)"></i>into transmission (gap = converter slip)</span><span class="key"><b style="color:var(--mark)">▼</b> downshift</span><span class="key"><b style="color:#8494a6">▲</b> upshift</span></div><canvas></canvas><div class="tip"></div></div>
+      <div class="chart" data-c="accel"><div class="hd"><span class="title">Acceleration, m/s²</span><span class="key"><i style="background:var(--s1)"></i>van actual</span><span class="key"><i style="background:var(--normal)"></i>computer asks</span><span class="key"><i class="dash" style="color:var(--normal)"></i>computer plan</span></div><canvas></canvas><div class="tip"></div></div>
+      <div class="chart" data-c="speed"><div class="hd"><span class="title">Speed, mph</span><span class="key"><i style="background:var(--s1)"></i>van actual</span><span class="key"><i class="dash" style="color:var(--text2)"></i>your set speed</span><span class="key"><i style="background:var(--normal)"></i>computer asks</span><span class="key"><i style="background:var(--s4)"></i>car ahead</span></div><canvas></canvas><div class="tip"></div></div>
+    </div>
+  </div>
+
+  <div class="pane" id="t-following">
+    <div class="chart haspop" id="scopebox"><div class="hd"><span class="title">Radar scope</span><span class="key" id="scopecount"></span><button class="info" aria-label="About the radar scope" aria-expanded="false">i</button></div>
+      <div class="pop" hidden><button class="popx" aria-label="Close">×</button>
+        <p>What the van's radar sees ahead, from above. The van is at the bottom and the lines mark 100 ft steps.</p>
+        <p>A tail shows a car pulling away (tail up) or being caught (tail down). The speed by a car is its own road speed.</p>
+        <p>Sideways is stretched so lanes are easy to tell apart. On a bend everything drifts to one side because the radar looks straight ahead.</p>
+        <p>The dashed line is about where openpilot wants the car ahead to be. It is worked out from the van's speed, the other car's speed and the following mode, so treat it as approximate.</p></div>
+      <div id="aimrow"><span class="k" id="aimk">openpilot is aiming for</span><span class="big" id="aimtxt">—</span><span class="k2" id="aimsub">&nbsp;</span></div>
+      <div id="scope"></div>
+      <div class="legend" id="scopekey"><span><i class="lg lead"></i>car being followed</span><span><i class="lg same"></i>going our way</span><span><i class="lg onc"></i>oncoming</span><span><i class="lg still"></i>standing still</span></div></div>
+    <div class="charts" id="fcharts">
+      <div class="chart" data-c="dist"><div class="hd"><span class="title">Distance to car ahead, ft</span><span class="key"><i style="background:var(--s4)"></i>car ahead</span><span class="key"><i class="dash" style="color:var(--normal)"></i>openpilot's target (approx.)</span></div><canvas></canvas><div class="tip"></div></div>
+      <div class="chart" data-c="closing"><div class="hd"><span class="title">Closing speed, mph</span><span class="key"><i style="background:var(--s4)"></i>above zero = catching up</span></div><canvas></canvas><div class="tip"></div></div>
+      <div class="chart" data-c="accel2"><div class="hd"><span class="title">Asked vs actual, m/s²</span><span class="key"><i style="background:var(--s1)"></i>van actual</span><span class="key"><i style="background:var(--normal)"></i>computer asks</span><span class="key"><i class="dash" style="color:var(--normal)"></i>computer plan</span></div><canvas></canvas><div class="tip"></div></div>
+    </div>
+    <h4 class="trouble">For troubleshooting</h4>
+    <div class="cells" id="troublegrid"></div>
+    <p class="note">PCM_SPEED well below the van's speed is openpilot's code for "no gas". PCM_GAS is the most gas the van may use. Unmodified openpilot keeps it at 198, its highest.</p>
+  </div>
+
+  <div class="pane" id="t-gforce">
+    <div class="chart haspop" id="gbox"><div class="hd"><span class="title">G-force</span><span class="key" id="gnow"></span><button class="info" aria-label="About the g-force ball" aria-expanded="false">i</button></div>
+      <div class="pop" hidden><button class="popx" aria-label="Close">×</button>
+        <p>The ball moves the way you feel pushed: braking sends it up, speeding up sends it down, a left turn sends it right.</p>
+        <p>Rings are at 0.2 and 0.4 g. Gentle driving stays inside the first ring. The dotted outline joins the most seen each way, above 3 mph, since the trip started or since you pressed Reset most. The same numbers sit by each label, and one lights up for a moment when its record is beaten.</p>
+        <p>Sideways comes from the van's own accelerometer, so a tilted road shows as a small steady push.</p></div>
+      <div id="gwrap"><canvas id="gball"></canvas>
+        <div id="gfoot"><span class="key"><i class="dash" style="color:#a4b0bd"></i><span id="gsince">most this trip</span></span><button id="greset" class="mini">Reset most</button></div></div></div>
+    <div class="charts" id="gcharts">
+      <div class="chart" data-c="glong"><div class="hd"><span class="title">Speeding up and braking, g</span><span class="key"><i style="background:var(--s1)"></i>above zero = speeding up, below = braking</span></div><canvas></canvas><div class="tip"></div></div>
+      <div class="chart" data-c="glat"><div class="hd"><span class="title">Turning, g</span><span class="key"><i style="background:var(--s1)"></i>above zero = left turn, below = right turn</span></div><canvas></canvas><div class="tip"></div></div>
+    </div>
+  </div>
+
+  <div class="pane" id="t-steering">
+    <div id="motion2">
+      <div class="mbox"><div class="k">Steering wheel</div>
+        <svg id="swheel" viewBox="-122 -122 244 244" role="img" aria-label="Steering wheel"><circle id="sw-arc1" r="108" fill="none" stroke="#4dacff" stroke-width="5" transform="rotate(-90)"/><circle id="sw-arc2" r="117" fill="none" stroke="#4dacff" stroke-width="5" transform="rotate(-90)"/><g id="sw-g">
+          <circle r="92" fill="none" stroke="#8494a6" stroke-width="16"/>
+          <path d="M-84 -6 Q0 -34 84 -6 L84 14 Q40 10 22 30 L14 84 L-14 84 L-22 30 Q-40 10 -84 14z" fill="#3a4a5b" stroke="#8494a6" stroke-width="2"/>
+          <circle r="20" fill="#223a50" stroke="#8494a6" stroke-width="2"/><rect x="-4" y="-101" width="8" height="18" rx="2" fill="#4dacff"/></g></svg>
+        <div class="big" id="sw-deg">—</div><div class="k2" id="sw-turns">&nbsp;</div><div class="modes row" id="sw-who"><span class="m-man" id="sw-you">you</span><span class="m-op" id="sw-op">openpilot</span></div></div>
+      <div class="mbox grow haspop"><div class="k">Wheel speeds, mph</div><button class="info corner" aria-label="About wheel speeds" aria-expanded="false">i</button>
+        <div class="pop" hidden><button class="popx" aria-label="Close">×</button><p>In a turn the outside wheels travel farther, so they spin faster.</p><p>The bar by each wheel compares it with the wheel across from it. Front wheels are drawn at about their real angle.</p><p>The blue arc on the steering wheel shows how far it has turned from center. A second ring starts after one full turn.</p></div><div class="big" id="wheelsay" style="font-size:17px;margin:4px 0">&nbsp;</div><div id="wheelpic"></div></div>
+    </div>
+    <div class="charts" id="scharts">
+      <div class="chart" data-c="steer"><div class="hd"><span class="title">Steering wheel angle, degrees</span><span class="key"><i style="background:var(--s1)"></i>above zero = left, below = right</span></div><canvas></canvas><div class="tip"></div></div>
+      <div class="chart" data-c="wdiff"><div class="hd"><span class="title">Right wheels minus left wheels, mph</span><span class="key"><i style="background:var(--s1)"></i>above zero = left turn</span></div><canvas></canvas><div class="tip"></div></div>
+    </div>
+  </div>
+
+  <div class="pane" id="t-van"><div id="vanwrap"><div id="vanpic"></div>
+      <div><div class="cells" id="vangrid"></div>
+      <p class="note">Tire pressures, coolant and intake air were checked against the van's display and a scan tool, and engine load against a scan tool. Each tire was matched to its corner by test. Fuel level is rough: it sloshes, and it is worked out from two fill-ups. Outside temperature reads high when parked with a warm engine. The van reports belts for the front seats only.</p></div></div></div>
+  <div class="pane" id="t-trip"><div id="tripwrap"><div class="chart" id="mapbox"><div class="hd"><span class="title">Route this trip</span><span class="key" id="mapkey"></span></div><div id="tripmap"></div></div>
+      <div><div class="cells" id="gpsgrid"></div><div id="tripgrid"></div></div></div><p class="note">A trip starts when the van is turned on. Mpg and fuel are approximate: they come from the engine's fuel counter, corrected by 4.5% from one tank measured at the pump.</p></div>
+  <div class="pane" id="t-cameras">
+    <div class="chart haspop" id="campanel"><div class="hd"><span class="title">Road camera</span><span class="key" id="camstat"></span><button class="info" aria-label="About the camera view" aria-expanded="false">i</button></div>
+      <div class="pop" hidden><button class="popx" aria-label="Close">×</button>
+        <p>The comma's own road camera, as a small preview. Tap the picture to fill the screen, tap again to go back.</p>
+        <p>The buttons add what openpilot sees, drawn over the picture. <b>Path</b> is where it plans to drive, in the color of who is driving. <b>Lane lines</b> are brighter the surer it is, and the dashed lines are the road edges. <b>Car ahead</b> marks the car being followed. <b>Radar dots</b> are everything the radar reports.</p>
+        <p>The drawing uses the camera's aim as openpilot measured it. If the lines sit a little off the road, that aim or our copy of the camera's numbers needs a check.</p></div>
+      <div id="camstage"><video id="cam" muted autoplay playsinline disableremoteplayback></video><canvas id="camov"></canvas><div id="camnote"></div></div>
+      <div id="cambtns"><button data-ov="path">Path</button><button data-ov="lanes">Lane lines</button><button data-ov="lead">Car ahead</button><button data-ov="radar">Radar dots</button></div></div>
+  </div>
+  <div class="pane" id="t-comma"><div id="commagrid"></div></div>
+
+  <div class="controls" id="controls">
+    <span class="rtag">Replay</span>
+    <button data-cmd="pause" id="pp">Pause</button>
+    <button data-cmd="jump" data-dt="-30">−30 s</button>
+    <button data-cmd="jump" data-dt="30">+30 s</button>
+    <button data-cmd="jump" data-dt="300">+5 min</button>
+    <button data-cmd="next_down">Next downshift</button>
+    <span class="muted" style="margin-left:6px">Speed</span>
+    <button data-cmd="speed" data-x="1">1×</button>
+    <button data-cmd="speed" data-x="2">2×</button>
+    <button data-cmd="speed" data-x="4">4×</button>
+  </div>
+
+<script>
+"use strict";
+const WINDOW = 60;           // seconds shown on charts
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = { you: '#d4d8dd', auto: css('--normal'), s1: css('--s1'), s2: css('--s2'), s3: css('--s3'), s4: css('--s4'), mark: css('--mark'), grid: css('--grid'), text2: css('--text3') };
+let hist = [], info = {}, lastRecv = 0, lastGear = null, tab = 'drive';
+
+const fmt = (x, d = 0) => (x === null || x === undefined || Number.isNaN(x)) ? '—' : Number(x).toFixed(d);
+const sign = (x, d = 1) => (x === null || x === undefined) ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d);
+const $ = id => document.getElementById(id);
+// The van reports the set speed in whole km/h with the fraction dropped (82 mph arrives as 131 km/h = 81.4 mph).
+// Adding back the dropped part gives the whole mph that was set. Same rule as phone.html.
+const setMph = x => x ? Math.floor((Math.round(x * 1.609344) + 1) / 1.609344) : null;
+
+// Gas and brake on one scale for the Drive chart: gas upward, braking downward, each as % of its usual range.
+function derive(f) {
+  if (f.gas_pct !== undefined) return f;
+  f.pcm_speed_raw = f.pcm_speed_mph;
+  f.long_g = f.a_ego == null ? null : f.a_ego / 9.81;
+  f.wheel_lr = f.wheels ? (f.wheels[1] + f.wheels[3] - f.wheels[0] - f.wheels[2]) / 2 : null;   // right minus left
+  if (f.pcm_speed_mph != null && (f.pcm_speed_mph < f.mph - 6.7 || f.brake_auto > 0)) f.pcm_speed_mph = null;   // more than 3 m/s under our speed is openpilot's code for "no gas", not a speed it wants; same while it brakes   // first message after engaging is empty: not a real request
+  // the same four things as the four bars in the top bar: your foot and the computer, for gas and for brake
+  const sys = (f.who || f.mode) === 'openpilot' || (f.who || f.mode) === 'stock ACC';
+  f.gas_you = f.pedal_gas == null ? null : Math.min(100, f.pedal_gas / 128 * 100);
+  f.gas_auto = f.car_gas == null ? null : sys && f.car_gas > (f.pedal_gas || 0) + 2 ? Math.min(100, f.car_gas / 128 * 100) : 0;
+  f.thr_pct = f.car_gas == null ? null : Math.min(100, f.car_gas / 128 * 100);   // gas asked for, by foot or by cruise (not the throttle plate itself)
+  // where openpilot wants the car ahead: its own following formula (long_mpc.py in 1.0), so approximate
+  f.target_ft = null;
+  if ((f.who || f.mode) === 'openpilot' && f.lead && f.lead_mph != null) {
+    const v = f.mph * 0.44704, vl = f.lead_mph * 0.44704, T = f.personality === 'aggressive' ? 1.25 : 1.45;
+    f.target_ft = Math.max(0, (v * v - vl * vl) / 5 + T * v + 6) * 3.28084;
+  }
+  f.gear_fwd = f.gear >= 1 && f.gear <= 9 ? f.gear : null;
+  f.gas_pct = f.gas_you;
+  f.brk_you = f.brake_user == null ? null : -Math.min(100, f.brake_user / 4 * 100);
+  f.brk_auto = f.brake_auto == null ? null : -Math.min(100, f.brake_auto / 150 * 100);
+  return f;
+}
+let hold = null;   // tap a chart to freeze all charts on that moment; tap again to resume
+// series per chart: [key, color, dashed, label, digits]
+const CHARTS = {
+  speed: { s: [['mph', 's1', 0, 'actual', 1], ['set_mph', 'you', 1, 'your set speed', 0], ['pcm_speed_mph', 'auto', 0, 'computer asks', 1], ['lead_mph', 's4', 0, 'lead', 1]], pad: 3 },
+  accel: { s: [['a_ego', 's1', 0, 'actual', 2], ['accel_cmd', 'auto', 0, 'computer asks', 2], ['a_target', 'auto', 1, 'computer plan', 2]], min: -0.6, max: 0.6, zero: true },
+  rpm:   { s: [['rpm', 's1', 0, 'engine', 0], ['rpm_in', 's1', 1, 'into transmission', 0]], min: 1200, max: 2600, shifts: true },
+  gear:  { s: [['gear_fwd', 's1', 0, 'gear', 0]], min: 5, max: 9, step: true, shifts: true, int: true },   // forward gears only; reverse and park leave a gap
+  gas:   { s: [['gas_you', 'you', 0, 'YOU gas', 0], ['gas_auto', 'auto', 0, 'AUTO gas', 0], ['brk_you', 'you', 0, 'YOU brake', 0], ['brk_auto', 'auto', 0, 'AUTO brake', 0], ['thr_pct', 's1', 0, 'gas asked for', 0]], min: -40, max: 60, zero: true, area: true },   // brake is drawn downward
+  dist:  { s: [['lead_ft', 's4', 0, 'car ahead', 0], ['target_ft', 'auto', 1, 'target', 0]], min: 0, max: 200 },
+  closing: { s: [['closing_mph', 's4', 0, 'closing', 1]], min: -5, max: 5, zero: true },
+  accel2: { s: [['a_ego', 's1', 0, 'actual', 2], ['accel_cmd', 'auto', 0, 'computer asks', 2], ['a_target', 'auto', 1, 'computer plan', 2]], min: -0.6, max: 0.6, zero: true },
+};
+Object.assign(CHARTS, {
+  glong: { s: [['long_g', 's1', 0, 'g', 2]], min: -0.3, max: 0.3, zero: true },
+  glat:  { s: [['lat_g', 's1', 0, 'g', 2]], min: -0.3, max: 0.3, zero: true },
+  steer: { s: [['steer_deg', 's1', 0, 'degrees', 0]], min: -30, max: 30, zero: true },
+  wdiff: { s: [['wheel_lr', 's1', 0, 'mph', 1]], min: -1.5, max: 1.5, zero: true },
+});
+const boxes = {};
+document.querySelectorAll('.chart[data-c]').forEach(el => {
+  const name = el.dataset.c;
+  boxes[name] = { el, cv: el.querySelector('canvas'), tip: el.querySelector('.tip'), hoverT: null };
+  const b = boxes[name];
+  const move = e => {
+    const r = b.cv.getBoundingClientRect();
+    const x = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+    hoverX = x / r.width; drawAll();
+  };
+  b.cv.addEventListener('mousemove', move);
+  b.cv.addEventListener('touchstart', move, { passive: true });
+  b.cv.addEventListener('touchmove', move, { passive: true });
+  b.cv.addEventListener('mouseleave', () => { if (!hold) { hoverX = null; drawAll(); } });
+  b.cv.addEventListener('touchend', () => setTimeout(() => { if (!hold) { hoverX = null; drawAll(); } }, 2500));
+  b.cv.addEventListener('click', e => { if (hold) { hold = null; hoverX = null; } else { hold = hist.slice(); move(e); }
+    document.body.classList.toggle('held', !!hold); drawAll(); });
+});
+let hoverX = null;   // shared crosshair (fraction of plot width)
+
+function drawChart(name) {
+  const cfg = CHARTS[name], b = boxes[name], cv = b.cv;
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;   // on a tab that is not showing
+  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const L = 40, R = 8, T = 6, B = 16, pw = W - L - R, ph = H - T - B;
+  const hs = hold || hist;
+  if (!hs.length) return;
+  const tEnd = hs[hs.length - 1].t, tStart = tEnd - WINDOW;
+  const pts = hs.filter(f => f.t >= tStart);
+  // y range: fixed defaults, widened to fit the data
+  let lo = cfg.min ?? Infinity, hi = cfg.max ?? -Infinity;
+  for (const f of pts) for (const [k] of cfg.s) { const v = f[k]; if (v !== null && v !== undefined) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
+  if (!isFinite(lo)) { lo = 0; hi = 1; }
+  if (cfg.pad) { lo -= cfg.pad; hi += cfg.pad; }
+  if (hi - lo < 1e-6) { hi = lo + 1; }
+  const X = t => L + (t - tStart) / WINDOW * pw, Y = v => T + (hi - v) / (hi - lo) * ph;
+  // grid + axis labels (recessive)
+  g.font = '11px Roboto, -apple-system, sans-serif'; g.fillStyle = C.text2; g.strokeStyle = C.grid; g.lineWidth = 1;
+  const ticks = cfg.int ? Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).filter(v => Number.isInteger(v)) : niceTicks(lo, hi, 4);
+  for (const v of ticks) { const y = Math.round(Y(v)) + .5; g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke(); g.textAlign = 'right'; g.fillText(fmtTick(v), L - 5, y + 4); }
+  if (cfg.zero && lo < 0 && hi > 0) { g.strokeStyle = '#51555b'; g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(L + pw, Y(0)); g.stroke(); }
+  g.textAlign = 'left'; g.fillText('−60 s', L, H - 3); g.textAlign = 'right'; g.fillText('now', L + pw, H - 3);
+  // who was driving: a thin strip along the top, in the same colours as the big word and the halo
+  { let i0 = 0; const whoCol = { openpilot: css('--normal'), 'stock ACC': css('--standby') };
+    for (let i = 1; i <= pts.length; i++) if (i === pts.length || pts[i].who !== pts[i0].who || pts[i].t - pts[i - 1].t > 1) {
+      const x0 = X(pts[i0].t), x1 = X(pts[i - 1].t); g.fillStyle = whoCol[pts[i0].who] || '#4a5563'; g.globalAlpha = whoCol[pts[i0].who] ? 1 : .6;
+      g.fillRect(x0, 0, Math.max(1, x1 - x0), 3); if (whoCol[pts[i0].who] && !cfg.area) { g.globalAlpha = .06; g.fillRect(x0, T, Math.max(1, x1 - x0), ph); } g.globalAlpha = 1; i0 = i; } }
+  // shift markers: a pink line with a down arrow for a downshift, a quieter grey up arrow for an upshift
+  if (cfg.shifts) {
+    g.font = '12px sans-serif'; g.textAlign = 'center';
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1].gear, c = pts[i].gear; if (!a || !c || a === c || a > 9 || c > 9) continue;
+      const x = X(pts[i].t), down = c < a;
+      g.strokeStyle = g.fillStyle = down ? C.mark : '#8494a6'; g.lineWidth = down ? 2 : 1; g.globalAlpha = down ? 1 : .7;
+      g.beginPath(); g.moveTo(x, T + 12); g.lineTo(x, T + ph); g.stroke(); g.globalAlpha = 1;
+      g.fillText(down ? '▼' : '▲', x, T + 10);
+    }
+    g.font = '11px Roboto, -apple-system, sans-serif';
+  }
+  // gas and brake: the four top-bar bars over time. Filled from the zero line, YOU light grey, AUTO in the colour of whoever drove.
+  if (cfg.area) {
+    const y0 = Y(0), autoCol = { openpilot: css('--normal'), 'stock ACC': css('--standby') };
+    for (const [k, col] of cfg.s) { if (col === 's1') continue;
+      // one smooth filled shape per stretch where this source is active and the driver (colour) stays the same
+      let run = null; const colOf = f => col === 'you' ? C.you : autoCol[f.who] || C.s2;
+      const close = () => { if (!run) return; g.lineTo(run.x, y0); g.closePath(); g.fillStyle = run.c; g.fill(); run = null; };
+      for (let i = 0; i < pts.length; i++) {
+        const f = pts[i], v = f[k], gap = i > 0 && f.t - pts[i - 1].t > 1;
+        if (!v || gap || (run && run.c !== colOf(f))) close();
+        if (!v) continue;
+        const x = X(f.t), y = Y(Math.max(lo, Math.min(hi, v)));
+        if (!run) { const xs = i > 0 && !gap ? X(pts[i - 1].t) : x; run = { c: colOf(f), x }; g.beginPath(); g.moveTo(xs, y0); g.lineTo(x, y); }
+        else { g.lineTo(x, y); run.x = x; }
+      }
+      close();
+    }
+  }
+  // series
+  for (const [k, col, dash] of cfg.area ? [] : cfg.s) {
+    g.strokeStyle = C[col]; g.lineWidth = 2; g.setLineDash(dash ? [5, 4] : []); g.lineJoin = 'round';
+    g.beginPath(); let on = false, prevY = null, prevT = null;
+    for (const f of pts) {
+      const v = f[k];
+      if (prevT !== null && f.t - prevT > 1) on = false;   // time jump (seek): leave a gap
+      prevT = f.t;
+      if (v === null || v === undefined || (cfg.area && v === 0)) { on = false; continue; }   // no gas: no flat line along zero
+      const x = X(f.t), y = Y(v);
+      if (!on) { g.moveTo(x, y); on = true; }
+      else if (cfg.step) { g.lineTo(x, prevY); g.lineTo(x, y); }
+      else g.lineTo(x, y);
+      prevY = y;
+    }
+    g.stroke();
+  }
+  g.setLineDash([]);
+  // crosshair + tooltip
+  const tip = b.tip;
+  if (hoverX !== null && pts.length) {
+    const tx = tStart + Math.min(1, Math.max(0, (hoverX * W - L) / pw)) * WINDOW;
+    let best = pts[0]; for (const f of pts) if (Math.abs(f.t - tx) < Math.abs(best.t - tx)) best = f;
+    const x = X(best.t);
+    g.strokeStyle = '#a4abb6'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, T); g.lineTo(x, T + ph); g.stroke();
+    for (const [k, col] of cfg.s) { const v = best[k]; if (v === null || v === undefined) continue;
+      g.fillStyle = C[col]; g.strokeStyle = css('--surface'); g.lineWidth = 2; g.beginPath(); g.arc(x, Y(v), 4, 0, 7); g.fill(); g.stroke(); }
+    tip.innerHTML = `<span class="muted">${(best.t - tEnd).toFixed(1)} s</span> ` +
+      cfg.s.map(([k, col, , lab, d]) => `<span style="color:${C[col]}">■</span> ${lab} ${cfg.area ? Math.abs(best[k] || 0).toFixed(0) + '%' : fmt(best[k], d)}`).join(' &nbsp;');
+    tip.style.display = 'block';
+    const left = Math.min(x + 10, W - tip.offsetWidth - 4);
+    tip.style.left = Math.max(4, left) + 'px'; tip.style.top = '34px';
+  } else tip.style.display = 'none';
+}
+function niceTicks(lo, hi, n) {
+  const span = hi - lo, step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => span / s <= n) || 10 * mag;
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(6)); return out;
+}
+function fmtTick(v) { return Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(Number.isInteger(v) ? 0 : 1); }
+let raf = 0;
+function drawAll() { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; for (const n in CHARTS) drawChart(n); }); }
+window.addEventListener('resize', drawAll);
+
+const RING = 2 * Math.PI * 72 * 0.75, RPM_MAX = 6000;
+const setH = (id, frac) => { $(id).style.height = (Math.max(0, Math.min(1, frac || 0)) * 100).toFixed(1) + '%'; };
+const setTxt = (id, t) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
+function tiles(f) {
+  // ---- top bar: every part has a fixed place; things light up or fill, nothing appears or moves
+  const who = f.who || f.mode, cls = who === 'openpilot' ? 'op' : who === 'stock ACC' ? 'acc' : '';
+  $('gauge').setAttribute('class', cls + (f.override ? ' override' : ''));
+  $('tbmid').className = 'tb-mid ' + cls;
+  $('who').className = cls || 'man'; setTxt('who', link === 'waiting' ? '—' : cls === 'op' ? 'OPENPILOT' : cls === 'acc' ? 'HONDA ACC' : 'MANUAL');
+  { const doing = f.override ? 'you are pressing the gas' : cls === 'op' ? ({ 'set speed': 'holding set speed', 'lead car': 'following car ahead', 'model': 'reading the road' })[f.limited_by] || '' : f.acc_bars ? `distance ${f.acc_bars} of 4 bars` : '';
+    const md = cls === 'op' && f.personality ? f.personality.replace(/^./, c => c.toUpperCase()) : '';
+    setTxt('whosub', [md, doing].filter(Boolean).join(' · ') || '\u00a0'); }
+  setTxt('mph', fmt(f.mph, 0));
+  setTxt('set', 'MAX ' + (f.set_mph ? setMph(f.set_mph) : '—'));
+  $('g-rpm').setAttribute('stroke-dasharray', `${(Math.min(1, (f.rpm || 0) / RPM_MAX) * RING).toFixed(1)} 400`);
+  setTxt('g-rpmtxt', fmt(f.rpm, 0) + ' rpm');
+  const ge = $('g-gear');
+  if (f.gear !== lastGear && lastGear !== null && f.gear >= 1 && f.gear <= 9 && lastGear >= 1 && lastGear <= 9) {   // 10 is reverse and 0 is park: not shifts
+    ge.setAttribute('class', f.gear < lastGear ? 'down' : 'up');
+    clearTimeout(ge._t); ge._t = setTimeout(() => ge.setAttribute('class', ''), 1500);
+  }
+  lastGear = f.gear; setTxt('g-gear', f.gear === 10 ? 'R' : f.gear === 0 ? 'P' : String(f.gear || '—'));
+  // pedals: YOU is the driver's foot, AUTO is the system. Gas shares one scale; the two brake values do not.
+  const foot = f.pedal_gas || 0, thr = f.car_gas || 0;
+  setH('p-gas', foot / 128);
+  setH('p-gasauto', cls && thr > foot + 2 ? thr / 128 : 0);
+  setH('p-brake', (f.brake_user || 0) < 0.1 ? (f.brake_pressed && f.brake_user == null ? 0.5 : 0) : f.brake_user / 4);
+  setH('p-brakeauto', (f.brake_auto || 0) / 150);
+  vanLive(f);
+  setTxt('odo', f.odo ? f.odo.toLocaleString() + ' mi' : '');
+  $('leadbox').classList.toggle('none', !f.lead);
+  const ld = f.lead ? fmt(f.lead_ft, 0) : '—', gap = f.lead ? fmt(f.gap_s, 1) : '—', cl = f.lead ? sign(f.closing_mph, 1) : '—';
+  setTxt('ld', ld); setTxt('gap', gap); setTxt('cl', cl);
+  if (!linkNote) { const a1 = f.alert1 || f.alert || '', st = f.alert_status === 'critical' ? 'critical' : f.alert_status === 'userPrompt' ? 'userPrompt' : '';
+    setTxt('alert', a1); setTxt('alert2', f.alert1 ? f.alert2 || '' : ''); $('alert').parentNode.parentNode.className = 'tb-left' + (a1 ? ' alerting ' + st : ''); }
+  setTxt('limit', f.limited_by || '—');
+  // ---- tab contents
+  if (tab === 'drive') {
+    setTxt('dn', String(f.downshifts_60s)); setTxt('up', String(f.upshifts_60s));
+    setTxt('tq', f.econ === null || f.econ === undefined ? '—' : (f.econ ? 'on' : 'off'));
+    { // torque converter: engine speed minus the speed going into the transmission. Under about 50 rpm it is locked.
+      const sl = f.rpm == null || f.rpm_in == null ? null : f.rpm - f.rpm_in;
+      setTxt('slip', sl == null ? '—' : f.mph < 1 ? 'stopped' : Math.abs(sl) < 50 ? 'locked' : `slipping ${Math.round(sl)} rpm`); }
+    setTxt('cgas', fmt(f.car_gas, 0)); setTxt('pedal', fmt(f.pedal_gas, 0));
+  } else if (tab === 'following') {
+    if (tab === 'following') {
+      const Pn = f.personality ? f.personality.replace(/^./, c => c.toUpperCase()) : '';
+      const firm = aimFirm(f);
+      setTxt('aimk', firm || f.target_ft == null ? 'openpilot is aiming for' : 'closest it would follow');
+      setTxt('aimtxt', f.target_ft == null ? '—' : fmt(f.target_ft, 0) + ' ft'); $('aimtxt').style.color = f.target_ft == null ? 'var(--text3)' : firm ? '' : 'var(--text2)';
+      setTxt('aimsub', f.target_ft == null ? 'only while openpilot follows a car' : firm ? `${Pn} mode · ${Math.abs(f.lead_ft - f.target_ft) < 0.5 ? 'right on it' : 'now ' + sign(f.lead_ft - f.target_ft, 0) + ' ft from it'}` : `${Pn} mode · ${f.limited_by === 'set speed' ? 'set speed' : 'road ahead'} is setting the speed`);
+      $('troublegrid').innerHTML = vcell('Accel asked', (f.accel_cmd == null ? '—' : sign(f.accel_cmd, 2)) + ' <span class="k">m/s²</span>') + vcell('Accel actual', sign(f.a_ego, 2) + ' <span class="k">m/s²</span>')
+        + vcell('Accel plan', (f.a_target == null ? '—' : sign(f.a_target, 2)) + ' <span class="k">m/s²</span>') + vcell('PCM_SPEED vs speed', (f.pcm_speed_raw == null ? '—' : sign(f.pcm_speed_raw - f.mph, 1)) + ' <span class="k">mph</span>')
+        + vcell('PCM_GAS', fmt(f.pcm_gas, 0)) + vcell('Brake command', fmt(f.brake_cmd, 0));
+    }
+  }
+}
+
+// Three states, said in words: fine / van off (comma reachable, no fresh numbers) / comma out of reach. Same rules and
+// words as the phone page.
+let carLive = true, lastAny = 0, started = Date.now(), quietSince = 0, link = 'ok', linkNote = '';
+const KEEPS = { van: 'Van off. These readings are from when it was last on.', trip: 'Van off. Trip totals are as of the last drive.', comma: 'Van off.' };   // tabs that stay readable
+function health() {
+  const now = Date.now(), b = document.body, live = info.source === 'live';
+  const lost = lastAny ? now - lastAny > 4000 : now - started > 4000;
+  // "Waiting" must be true for 3 s in a row before the page says so, and one good frame clears it: a single late
+  // or odd frame never blanks the numbers while driving.
+  const quiet = !lost && live && (!carLive || !lastRecv || now - lastRecv > 3000);
+  if (!quiet) quietSince = 0; else if (!quietSince) quietSince = now;
+  const waiting = quiet && (now - quietSince >= 3000 || !lastRecv);
+  link = lost ? 'lost' : waiting ? 'waiting' : 'ok';
+  b.classList.toggle('lost', lost); b.classList.toggle('waiting', waiting); b.classList.toggle('driving', !(tab in KEEPS));
+  if (lost && info.source === 'replay') { setTxt('wait-t', 'The replay stopped'); setTxt('wait-s', 'Start it again on your computer. The page reconnects by itself.'); }
+  else if (lost) { setTxt('wait-t', 'Can\u2019t reach the comma'); setTxt('wait-s', 'Check that this device is on the comma\u2019s Wi-Fi. The page reconnects by itself.'); }
+  else if (waiting) { setTxt('wait-t', 'Waiting for the van'); setTxt('wait-s', 'Connected to the comma. The numbers appear when the van is on.'); }
+  const note = !(tab in KEEPS) ? '' : lost ? (info.source === 'replay' ? 'The replay stopped.' : 'Can\u2019t reach the comma.') + ' These numbers are from before the connection dropped.' : waiting ? KEEPS[tab] : '';
+  if (note !== linkNote || note) { linkNote = note; setTxt('alert', note); setTxt('alert2', ''); document.querySelector('.tb-left').className = 'tb-left'; }
+}
+setInterval(() => { health(); showInfo(); }, 500);
+
+function showInfo() {
+  const s = $('src');
+  let txt = info.source === 'live' ? 'live' : '', clock = '';
+  if (hist.length) { const t = hist[hist.length - 1].t; clock = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; }
+  if (info.source === 'live' && clock) txt += ' · ' + clock;
+  const rm = /0*([0-9a-f]+)--/.exec(info.route || ''); $('rinfo').title = info.route || '';
+  $('rinfo').textContent = info.loading ? 'Loading the drive…' : `${rm ? 'drive ' + rm[1] : (info.route || '')} · ${clock}${info.paused ? ' · paused' : ''}`;
+  // a message the dashboard could not read (for example after an openpilot update): say so, do not just go blank
+  const bad = Object.keys(info.errors || {}).map(k => k.replace(/[^\w]/g, ''));
+  if (bad.length) txt = `<span class="stale" title="see /info">can't read ${bad.join(', ')} · openpilot may have changed</span>${txt ? ' · ' + txt : ''}`;
+  s.innerHTML = link === 'lost' ? '<span class="bad">no connection</span>' : link === 'waiting' ? 'van off' : txt;
+  $('rbanner').classList.toggle('on', info.source === 'replay');
+  const ctl = $('controls'); ctl.classList.toggle('on', info.source === 'replay');
+  $('pp').textContent = info.paused ? 'Play' : 'Pause'; $('pp').dataset.cmd = info.paused ? 'play' : 'pause';
+  ctl.querySelectorAll('[data-cmd=speed]').forEach(bn => bn.classList.toggle('sel', +bn.dataset.x === info.speed));
+}
+
+document.getElementById('controls').addEventListener('click', e => {
+  const bn = e.target.closest('button'); if (!bn) return;
+  const q = new URLSearchParams({ cmd: bn.dataset.cmd });
+  if (bn.dataset.dt) q.set('dt', bn.dataset.dt);
+  if (bn.dataset.x) q.set('x', bn.dataset.x);
+  fetch('/control?' + q).then(r => r.json()).then(j => { info = j; showInfo(); });
+});
+
+// ---- camera: plays the comma's own low-res preview. Only fetched while the panel is on.
+let camOn = false, camRun = 0, camLag = 0;
+function camNote(t) { $('camnote').textContent = t || ''; }
+async function camLoop(run) {
+  const v = $('cam');
+  const MS = window.ManagedMediaSource || window.MediaSource;
+  while (camOn && run === camRun) {
+    let reader = null;
+    try {
+      if (!MS) { camNote('This browser cannot play the camera stream'); return; }
+      const resp = await fetch('/video', { cache: 'no-store' });
+      if (resp.status !== 200) { camNote(info.source === 'replay' ? 'No preview video with this drive (pull logs with --video)' : 'No camera yet (van off?)'); throw 0; }
+      const mime = `video/mp4; codecs="${resp.headers.get('X-Codec')}"`;
+      if (!MS.isTypeSupported(mime)) { camNote('This browser cannot play H.264 here'); return; }
+      const ms = new MS();
+      v.src = URL.createObjectURL(ms);
+      await new Promise(r => ms.addEventListener('sourceopen', r, { once: true }));
+      const sb = ms.addSourceBuffer(mime);
+      const q = [];
+      const pump = () => {
+        if (sb.updating) return;
+        if (q.length) { sb.appendBuffer(q.shift()); return; }
+        // drop what is more than 10 s behind so memory stays flat
+        if (sb.buffered.length && v.currentTime - sb.buffered.start(0) > 10) sb.remove(0, v.currentTime - 5);
+      };
+      sb.addEventListener('updateend', pump);
+      reader = resp.body.getReader();
+      camNote('');
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done || !camOn || run !== camRun) break;
+        q.push(value); pump();
+        // stay near the live edge
+        if (v.buffered.length) {
+          const end = v.buffered.end(v.buffered.length - 1), lag = end - v.currentTime;
+          v.playbackRate = info.source === 'replay' && !info.paused ? (info.speed || 1) : 1;
+          if (lag > 1.5 || lag < 0) v.currentTime = Math.max(0, end - 0.15);
+          if (v.paused && !info.paused) v.play().catch(() => {});
+          camLag = Math.max(0, Math.min(3, lag));
+          $('camstat').textContent = `${lag.toFixed(1)} s behind`;
+        }
+      }
+    } catch (e) { if (e !== 0) camNote('Camera stream stopped, retrying'); }
+    if (reader) reader.cancel().catch(() => {});
+    await new Promise(r => setTimeout(r, 1500));
+  }
+}
+function setCam(on) {
+  if (on === camOn) return;
+  camOn = on; camRun++; camLag = 0;
+  clearInterval(ovTimer); ovTimer = on ? setInterval(ovLoad, 100) : null; if (!on) { ovQ.length = 0; $('campanel').classList.remove('full'); }
+  if (on) camLoop(camRun); else { $('cam').removeAttribute('src'); $('cam').load(); }
+}
+
+// ---- camera overlays: what openpilot sees, drawn over the picture. /overlay gives the latest road model in metres
+// and a matrix that turns a point (x forward, y right, z down from the camera) into a place on the picture.
+let ovTimer = null; const ovQ = [], ovOn = { path: true, lanes: true, lead: true, radar: false };
+async function ovLoad() { try { const d = await (await fetch('/overlay', { cache: 'no-store' })).json(); ovQ.push([performance.now(), d]); if (ovQ.length > 40) ovQ.shift(); if (hist.length) camDraw(hist[hist.length - 1]); } catch (e) { /* next try */ } }
+function camDraw(f) {
+  if (tab !== 'cameras' || !ovQ.length) return;
+  const v = $('cam'), hasVid = v.videoWidth > 0 && !v.error;
+  // the picture runs a little behind the data: use the road model from that moment so the lines sit on the road
+  const want = performance.now() - (hasVid ? camLag * 1000 : 0); let d = ovQ[0][1]; for (const [t, x] of ovQ) if (t <= want) d = x;
+  $('camstage').style.aspectRatio = d.aspect; $('campanel').style.setProperty('--cam-aspect', d.aspect);   // the camera's real shape; the small preview is stored slightly squeezed
+  const c = $('camov'), W = c.clientWidth, H = c.clientHeight, k = window.devicePixelRatio || 1; if (!W || !H) return;
+  if (c.width !== Math.round(W * k) || c.height !== Math.round(H * k)) { c.width = Math.round(W * k); c.height = Math.round(H * k); }
+  const g = c.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, W, H);
+  const x0 = 0, y0 = 0, w = W, h = H;      // the canvas is exactly the picture, so nothing can spill outside it
+  const M = d.m, P = (x, y, z) => { const q = M[2][0] * x + M[2][1] * y + M[2][2] * z; if (q < 0.5) return null; return [x0 + (M[0][0] * x + M[0][1] * y + M[0][2] * z) / q * w, y0 + (M[1][0] * x + M[1][1] * y + M[1][2] * z) / q * h]; };
+  const line = pts => { let on = false; g.beginPath(); for (const p of pts) { if (!p) continue; if (on) g.lineTo(p[0], p[1]); else { g.moveTo(p[0], p[1]); on = true; } } g.stroke(); };
+  const m = d.model, FT = 0.3048, cam2radar = 1.52, leadM = f.lead && f.lead_ft != null ? f.lead_ft * FT + cam2radar : null;
+  if (!hasVid) { g.fillStyle = '#6b7889'; g.font = '13px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText(m ? 'no camera picture here: showing what openpilot sees on its own' : 'waiting for openpilot', W / 2, 20); }
+  if (m && ovOn.path) {   // a ribbon as wide as the van, out to the car ahead or 100 m, in the color of who is driving
+    const far = Math.min(100, leadM ? leadM - 2 : 100), pts = m.path.filter(p => p[0] <= far), L = pts.map(p => P(p[0], p[1] - 0.9, p[2] + d.height)), R = pts.map(p => P(p[0], p[1] + 0.9, p[2] + d.height)).reverse();
+    const poly = L.concat(R).filter(Boolean), col = f.who === 'openpilot' ? '86,240,0' : f.who === 'stock ACC' ? '45,204,255' : '164,176,189';
+    if (poly.length > 3) { const gr = g.createLinearGradient(0, y0 + h, 0, y0 + h * 0.45); gr.addColorStop(0, `rgba(${col},.45)`); gr.addColorStop(1, `rgba(${col},.08)`); g.fillStyle = gr; g.beginPath(); poly.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fill(); }
+  }
+  if (m && ovOn.lanes) { g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const ln of m.lanes) { if (ln.prob < 0.1) continue; g.strokeStyle = `rgba(255,255,255,${Math.min(0.9, ln.prob)})`; g.lineWidth = 3; line(ln.p.filter(p => p[0] < 120).map(p => P(p[0], p[1], p[2]))); }
+    g.setLineDash([8, 8]); g.strokeStyle = 'rgba(212,216,221,.6)'; g.lineWidth = 2; for (const e of m.edges) line(e.filter(p => p[0] < 120).map(p => P(p[0], p[1], p[2]))); g.setLineDash([]); }
+  if (ovOn.radar && f.radar) for (const [xf, df, rel] of f.radar) { const dm = df * FT + cam2radar, p = P(dm, xf * FT, d.height - 0.5); if (!p) continue;
+    const ground = f.mph + rel, kind = f.mph > 8 && Math.abs(ground) < 3.5 ? 'still' : ground < -3 ? 'onc' : 'same', r = Math.max(2.5, Math.min(11, 160 / dm));
+    g.fillStyle = kind === 'still' ? 'rgba(164,176,189,.75)' : kind === 'onc' ? C.s2 : C.s1; g.beginPath(); if (kind === 'onc') { g.moveTo(p[0], p[1] - r); g.lineTo(p[0] + r, p[1]); g.lineTo(p[0], p[1] + r); g.lineTo(p[0] - r, p[1]); } else g.arc(p[0], p[1], kind === 'still' ? r * 0.6 : r, 0, 7); g.fill(); }
+  if (ovOn.lead && leadM) { const ym = (f.lead_x_ft || 0) * FT, a = P(leadM, ym - 0.95, d.height), b = P(leadM, ym + 0.95, d.height), t = P(leadM, ym, d.height - 1.5);
+    if (a && b && t) { const bw = Math.max(18, b[0] - a[0]), cx = (a[0] + b[0]) / 2, by = a[1], top = Math.min(t[1], by - bw * 0.6), s = Math.max(6, bw * 0.22);
+      g.strokeStyle = C.s4; g.lineWidth = 3; g.lineJoin = 'round'; g.beginPath();   // four corner marks round the car
+      for (const [x, y, sx, sy] of [[cx - bw / 2, top, 1, 1], [cx + bw / 2, top, -1, 1], [cx - bw / 2, by, 1, -1], [cx + bw / 2, by, -1, -1]]) { g.moveTo(x + sx * s, y); g.lineTo(x, y); g.lineTo(x, y + sy * s); } g.stroke();
+      const txt = `${fmt(f.lead_ft, 0)} ft · ${Math.abs(f.closing_mph) < 0.5 ? 'holding' : (f.closing_mph > 0 ? 'closing ' : 'pulling away ') + Math.abs(f.closing_mph).toFixed(0) + ' mph'}`;
+      g.font = '600 14px system-ui, sans-serif'; g.textAlign = 'center'; const tw = g.measureText(txt).width + 14, ty = Math.max(y0 + 14, top - 26);
+      g.fillStyle = 'rgba(10,18,26,.8)'; g.fillRect(cx - tw / 2, ty, tw, 22); g.fillStyle = '#fff'; g.fillText(txt, cx, ty + 16); } }
+}
+document.querySelectorAll('#cambtns button').forEach(b => { b.classList.toggle('on', !!ovOn[b.dataset.ov]); b.addEventListener('click', () => { ovOn[b.dataset.ov] = !ovOn[b.dataset.ov]; b.classList.toggle('on', ovOn[b.dataset.ov]); if (hist.length) camDraw(hist[hist.length - 1]); }); });
+$('camstage').addEventListener('click', () => { $('campanel').classList.toggle('full'); if (hist.length) camDraw(hist[hist.length - 1]); });
+
+// ---- Motion, Van, Trip and Comma tabs. /van is only fetched while one of the last three is showing.
+let vanTimer = null, gMax = { left: 0, right: 0, brake: 0, gas: 0 }, gRec = {}, gQuiet = 0;   // gRec: when each record was last beaten, for a 2 s highlight
+// g-force ball: shows the push you feel (braking = up, left turn = right). Rings at 0.2 and 0.4 g.
+// Radar scope on the Following tab: every object the van's radar reports, seen from above. 0 to 400 ft ahead, 60 ft each side.
+// Is the car ahead what limits openpilot right now? Held for 0.5 s (5 frames) so the wording does not flicker.
+let aimIs = false, aimN = 0;
+function aimFirm(f) { const now = f.limited_by === 'lead car'; if (now === aimIs) aimN = 0; else if (++aimN >= 5) { aimIs = now; aimN = 0; } return aimIs; }
+function scope(f) {
+  if (tab !== 'following' || !f.radar) return;
+  const el = $('scope'), H = Math.max(240, el.clientHeight || 440), W = Math.max(300, el.clientWidth || 480), X0 = W / 2, Y0 = H - 34, FT = 400, SIDE = 80, sy = (Y0 - 14) / FT, sx = (W / 2 - 22) / SIDE, o = [];
+  const X = x => X0 + Math.max(-SIDE, Math.min(SIDE, x)) * sx, Y = d => Y0 - d * sy;
+  o.push(`<path class="cone" d="M${X0} ${Y0} L${X(-SIDE)} ${Y(FT)} L${X(SIDE)} ${Y(FT)}z"/>`);
+  for (const d of [100, 200, 300, 400]) o.push(`<line class="ring" x1="14" x2="${W - 14}" y1="${Y(d)}" y2="${Y(d)}"/><text x="16" y="${Y(d) - 3}">${d} ft</text>`);
+  if (f.target_ft != null && f.target_ft <= FT) o.push(`<line class="aim${aimIs ? '' : ' soft'}" x1="${X0 - 70}" x2="${X0 + 70}" y1="${Y(f.target_ft)}" y2="${Y(f.target_ft)}"/><text class="aimt${aimIs ? '' : ' soft'}" x="${X0 - 76}" y="${Y(f.target_ft) + 4}" text-anchor="end">${aimIs ? 'aim' : 'closest'} ${fmt(f.target_ft, 0)} ft</text>`);
+  o.push(`<rect class="van" x="${X0 - 9}" y="${Y0}" width="18" height="30" rx="5"/>`);
+  const pts = f.radar.filter(p => p[1] <= FT && Math.abs(p[0]) <= SIDE).map(([x, d, rel]) => {
+    const ground = f.mph + rel, kind = f.mph > 8 && Math.abs(ground) < 3.5 ? 'still' : ground < -3 ? 'onc' : 'same';
+    return { x, d, rel, kind, ground: Math.abs(ground), lead: false };
+  });
+  // the car being followed: the one same-way object closest to where openpilot says its lead is
+  if (f.lead && f.lead_ft !== null) { let best = null, bd = 1e9;
+    for (const p of pts) { if (p.kind === 'onc') continue; const e = Math.abs(p.d - f.lead_ft) + Math.abs(p.x - (f.lead_x_ft || 0)); if (Math.abs(p.d - f.lead_ft) < 4 && e < bd) { bd = e; best = p; } }
+    if (best) { best.lead = true; best.kind = 'same'; } }
+  for (const p of pts.filter(p => p.kind === 'still')) o.push(`<rect class="still" x="${X(p.x) - 3}" y="${Y(p.d) - 3}" width="6" height="6" rx="1"/>`);
+  const movers = pts.filter(p => p.kind !== 'still').sort((a, b) => (b.lead - a.lead) || (a.d - b.d)), used = { L: f.target_ft != null && f.target_ft <= FT ? [Y(f.target_ft)] : [], R: [] };   // the aim label sits on the left: keep other labels off it
+  for (const p of movers) {
+    const x = X(p.x), y = Y(p.d), col = p.lead ? 'var(--s4)' : p.kind === 'onc' ? 'var(--s2)' : 'var(--s1)';
+    if (p.kind === 'same' && Math.abs(p.rel) > 0.7) o.push(`<line class="tail" stroke="${col}" x1="${x}" y1="${y}" x2="${x}" y2="${y - Math.max(-34, Math.min(34, p.rel * 4))}"/>`);
+    o.push(p.kind === 'onc' ? `<rect class="onc" x="${x - 6}" y="${y - 6}" width="12" height="12" transform="rotate(45 ${x} ${y})"/>` : `<circle class="${p.lead ? 'lead' : 'same'}" cx="${x}" cy="${y}" r="${p.lead ? 9 : 7}"/>`);
+    // labels: followed car and same-way traffic on the right, oncoming on the left; skip one that would sit on another
+    const side = p.kind === 'onc' ? 'L' : 'R';
+    if (used[side].every(u => Math.abs(u - y) > 15) && (p.lead || used[side].length < 3)) { used[side].push(y);
+      o.push(`<text class="${p.lead ? 'lbl' : ''}" x="${side === 'R' ? x + 14 : x - 14}" y="${y + 4}" text-anchor="${side === 'R' ? 'start' : 'end'}">${p.d} ft${p.lead ? '' : ' · ' + p.ground.toFixed(0) + ' mph'}</text>`); }
+  }
+  $('scope').innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMax meet" role="img" aria-label="Radar scope">${o.join('')}</svg>`;
+  $('scopecount').textContent = `${f.radar.length} objects · ${movers.length} moving`;
+}
+// Steering wheel and four wheel speeds on the Motion tab.
+function motion(f) {
+  if (tab !== 'steering') return;
+  const a = f.steer_deg;
+  if (a !== null && a !== undefined) {
+    $('sw-g').style.transform = `rotate(${-a}deg)`;       // openpilot counts a left turn as positive
+    const mag = Math.abs(a), dir = a > 0 ? 'left' : 'right';
+    $('sw-deg').textContent = mag < 0.5 ? 'straight' : mag < 180 ? `${mag.toFixed(0)}° ${dir}` : `${(mag / 360).toFixed(1)} turns ${dir}`;
+    $('sw-turns').textContent = mag < 180 ? '\u00a0' : `${mag.toFixed(0)}° from center`;
+    // an arc winds round the rim from the top to show how far the wheel has gone; a second ring starts past one full turn
+    [['sw-arc1', 108, Math.min(mag, 360)], ['sw-arc2', 117, Math.max(0, Math.min(mag - 360, 360))]].forEach(([id, r, deg]) => { const C0 = 2 * Math.PI * r, len = C0 * deg / 360, e = $(id);
+      e.setAttribute('stroke-dasharray', `${len} ${C0}`); e.setAttribute('transform', a > 0 ? 'rotate(-90) scale(1 -1)' : 'rotate(-90)'); e.style.display = deg < 2 ? 'none' : ''; });
+    $('sw-you').classList.toggle('on', !!f.steer_hands || !f.lat_active); $('sw-op').classList.toggle('on', !!f.lat_active);
+  }
+  const w = f.wheels; if (!w) { $('wheelpic').innerHTML = '<p class="note">No wheel speed data yet</p>'; return; }
+  const road = (a || 0) / 15, o = [], L = 190, R = 290, T = 20, B = 240;
+  o.push(`<rect class="body" x="${L}" y="${T}" width="${R - L}" height="${B - T}" rx="22"/><text class="sm" x="${(L + R) / 2}" y="${T + 22}" text-anchor="middle">front</text>`);
+  [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(([c, r], i) => {
+    const cx = c ? R + 4 : L - 4, cy = r ? B - 52 : T + 52, d = w[i] - (w[r * 2] + w[r * 2 + 1]) / 2, s = c ? 1 : -1;
+    o.push(`<rect class="tire" x="${cx - 10}" y="${cy - 26}" width="20" height="52" rx="6" transform="rotate(${r ? 0 : -road} ${cx} ${cy})"/>`);
+    const tx = cx + s * 28, an = c ? 'start' : 'end', bx = c ? tx : tx - 120, mid = bx + 60, bw = Math.max(-60, Math.min(60, d * 40)) * s;   // faster wheel: bar grows away from the van
+    o.push(`<text x="${tx}" y="${cy - 6}" text-anchor="${an}">${w[i].toFixed(1)}</text><text class="sm" x="${c ? tx + 120 : tx - 120}" y="${cy - 6}" text-anchor="${c ? 'end' : 'start'}">${sign(d, 1)}</text>`);
+    o.push(`<rect class="trk" x="${bx}" y="${cy + 4}" width="120" height="10" rx="2"/><rect class="dif${d > 0 ? '' : ' slow'}" x="${bw < 0 ? mid + bw : mid}" y="${cy + 4}" width="${Math.abs(bw)}" height="10"/><line class="mid" x1="${mid}" y1="${cy + 1}" x2="${mid}" y2="${cy + 17}"/>`);
+  });
+  const lr = (w[1] + w[3] - w[0] - w[2]) / 2;      // right minus left; under 0.3 mph is noise
+  $('wheelsay').textContent = Math.max(...w) < 1 ? 'Stopped' : Math.abs(lr) < 0.3 ? 'Left and right wheels match' : `${lr > 0 ? 'Right' : 'Left'} wheels ${Math.abs(lr).toFixed(1)} mph faster (longer way round)`;
+  $('wheelpic').innerHTML = `<svg viewBox="0 0 480 260" role="img" aria-label="Four wheel speeds">${o.join('')}</svg>`;
+}
+function gBall(f) {
+  const la = f.lat_g, lo = f.a_ego === null || f.a_ego === undefined ? null : f.a_ego / 9.81;
+  if (la === null || la === undefined || lo === null) return;
+  if (f.g_max) { for (const k in f.g_max) if (f.g_max[k] > gMax[k] + 0.004 && gMax[k] > 0.05 && performance.now() > gQuiet) gRec[k] = performance.now(); gMax = f.g_max; }
+  else if (f.mph > 3) { gMax.left = Math.max(gMax.left, la); gMax.right = Math.max(gMax.right, -la); gMax.brake = Math.max(gMax.brake, -lo); gMax.gas = Math.max(gMax.gas, lo); }
+  if (tab !== 'gforce') return;
+  const c = $('gball'), n = c.clientWidth || 300, k = window.devicePixelRatio || 1, px0 = Math.round(n * k); if (c.width !== px0 || c.height !== px0) { c.width = c.height = px0; }
+  const g = c.getContext('2d'), M = n / 2, S = n * 0.7; g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, n, n);
+  g.strokeStyle = '#4a5563'; g.lineWidth = 1;
+  for (const r of [0.2, 0.4]) { g.beginPath(); g.arc(M, M, r * S, 0, 7); g.stroke(); }
+  g.beginPath(); g.moveTo(M - 0.5 * S, M); g.lineTo(M + 0.5 * S, M); g.moveTo(M, M - 0.5 * S); g.lineTo(M, M + 0.5 * S); g.stroke();
+  const lim = x => Math.max(-0.5, Math.min(0.5, x)), px = x => M + lim(x) * S;
+  // each direction's label carries its "most" number, lit for 2 s when the record is beaten
+  const lab = (name, key, x, y, al) => { g.textAlign = al; g.font = '12px system-ui, sans-serif'; g.fillStyle = '#8494a6'; g.fillText(name, x, y);
+    g.font = '600 14px system-ui, sans-serif'; g.fillStyle = performance.now() - (gRec[key] || -1e9) < 2000 ? C.s1 : '#d4d8dd'; g.fillText('most ' + gMax[key].toFixed(2) + ' g', x, y + 17); };
+  lab('braking', 'brake', M, 13, 'center'); lab('speeding up', 'gas', M, n - 22, 'center'); lab('right turn', 'right', 2, M - 26, 'left'); lab('left turn', 'left', n - 2, M - 26, 'right');
+  g.textAlign = 'left'; g.fillStyle = '#6b7889'; g.fillText('0.2 g', M + 0.2 * S * 0.71 + 3, M + 0.2 * S * 0.71 + 12); g.fillText('0.4 g', M + 0.4 * S * 0.71 + 3, M + 0.4 * S * 0.71 + 12);
+  // the most seen each way: a grey outline through the four marks
+  if (gMax.left + gMax.right + gMax.brake + gMax.gas > 0) { g.strokeStyle = '#a4b0bd'; g.lineWidth = 1.5; g.setLineDash([4, 4]); g.beginPath();
+    g.moveTo(px(gMax.left), M); g.lineTo(M, px(gMax.gas)); g.lineTo(px(-gMax.right), M); g.lineTo(M, px(-gMax.brake)); g.closePath(); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#a4b0bd'; for (const [x, y] of [[px(gMax.left), M], [M, px(gMax.gas)], [px(-gMax.right), M], [M, px(-gMax.brake)]]) { g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fill(); } }
+  const tr = hist.slice(-15); tr.forEach((h, i) => { if (h.lat_g == null || h.a_ego == null) return; g.globalAlpha = i / tr.length * 0.4; g.fillStyle = C.s1; g.beginPath(); g.arc(px(h.lat_g), px(h.a_ego / 9.81), 6, 0, 7); g.fill(); });
+  g.globalAlpha = 1; g.fillStyle = C.s2; g.beginPath(); g.arc(px(la), px(lo), 12, 0, 7); g.fill();
+  $('gsince').textContent = f.g_since === 'reset' ? 'most since reset' : 'most this trip';
+  $('gnow').textContent = 'now ' + Math.hypot(la, lo).toFixed(2) + ' g';
+}
+const vcell = (k, n, warn) => `<div><div class="k">${k}</div><div class="n${warn ? ' warn' : ''}">${n}</div></div>`;
+const vu = (x, u) => x === null || x === undefined ? '—' : x.toLocaleString() + u;
+const vyn = (x, y, n) => x === null || x === undefined ? '—' : x ? y : n;
+// Overhead picture of the van, nose up. Everything on it is read-only status: tires at the corners, doors that swing or
+// slide when open, front seats with belts (the van reports nothing for the rear rows), and headlight beams.
+// The Van picture's live parts (signals, brake and reverse lamps). Called on every frame and again after the picture is redrawn.
+function vanLive(f) {
+  document.querySelectorAll('#vanpic .bl').forEach(e => e.classList.toggle('on', !!f.blink_l)); document.querySelectorAll('#vanpic .br').forEach(e => e.classList.toggle('on', !!f.blink_r)); document.querySelectorAll('#vanpic .haz').forEach(e => e.style.display = f.blink_l && f.blink_r ? '' : 'none');
+  { const braking = (f.brake_user || 0) >= 0.1 || (f.brake_auto || 0) > 0 || !!f.brake_pressed;   // tail lamps on the Van picture
+    document.querySelectorAll('#vanpic .tail').forEach(e => e.classList.toggle('on', braking)); document.querySelectorAll('#vanpic .rev').forEach(e => e.classList.toggle('on', f.gear === 10)); }
+}
+function vanPic(d) {
+  const W = 460, H = 640, L = 130, R = 330, T = 90, B = 560, o = [];
+  const t = d.tires_psi || [null, null, null, null], rise = d.tires_rise, dr = d.doors || {}, be = d.belts || {}, li = d.lights || {};
+  const low = li.low || (d.lights ? 0 : d.headlights), high = li.high;
+  // headlight beams, drawn first so the van sits on top
+  for (const x of [L + 28, R - 28]) {
+    if (high) o.push(`<path class="beam" opacity=".22" d="M${x - 14} ${T + 4} L${x - 52} 0 L${x + 52} 0 L${x + 14} ${T + 4}z"/>`);
+    if (low || high) o.push(`<path class="beam" opacity=".4" d="M${x - 14} ${T + 4} L${x - 34} ${T - 52} L${x + 34} ${T - 52} L${x + 14} ${T + 4}z"/>`);
+  }
+  // tires, with the pressure beside each
+  const tw = 26, th = 70, ty = [T + 62, B - 132], tx = [L - tw + 6, R - 6];
+  [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(([c, r], i) => {
+    o.push(`<rect class="tire${d.tpms_warning ? ' warn' : ''}" x="${tx[c]}" y="${ty[r]}" width="${tw}" height="${th}" rx="7"/>`);
+    const lx = c ? R + 30 : L - 30, an = c ? 'start' : 'end', y = ty[r] + 22;
+    o.push(`<text class="sm" x="${lx}" y="${y}" text-anchor="${an}">${['Front left', 'Front right', 'Rear left', 'Rear right'][i]}</text><text x="${lx}" y="${y + 20}" text-anchor="${an}" style="font-size:19px">${t[i] === null ? '—' : t[i].toFixed(1)} psi</text>`
+      + (rise ? `<text class="sm" x="${lx}" y="${y + 36}" text-anchor="${an}" style="text-transform:none">${sign(rise[i], 1)} this trip</text>` : ''));
+  });
+  // body, windshield, rear glass
+  o.push(`<rect class="body" x="${L}" y="${T}" width="${R - L}" height="${B - T}" rx="34"/>`);
+  o.push(`<path class="glass" d="M${L + 22} ${T + 96} Q${(L + R) / 2} ${T + 66} ${R - 22} ${T + 96} L${R - 30} ${T + 128} Q${(L + R) / 2} ${T + 112} ${L + 30} ${T + 128}z"/>`);
+  o.push(`<path class="glass" d="M${L + 30} ${B - 44} Q${(L + R) / 2} ${B - 34} ${R - 30} ${B - 44} L${R - 24} ${B - 22} Q${(L + R) / 2} ${B - 12} ${L + 24} ${B - 22}z"/>`);
+  for (const x of [L + 14, R - 42]) o.push(`<rect class="lamp${low || high ? ' on' : ''}" x="${x}" y="${T + 3}" width="28" height="9" rx="4"/>`);
+  // tail lamps: red while anyone brakes, white in reverse; switched by the live feed
+  for (const s2 of [0, 1]) o.push(`<rect class="tail" x="${s2 ? R - 44 : L + 14}" y="${B - 10}" width="30" height="9" rx="4"/><rect class="rev" x="${s2 ? R - 62 : L + 48}" y="${B - 9}" width="14" height="7" rx="3"/>`);
+  o.push(`<text class="warnt haz" x="${(L + R) / 2}" y="${T + 50}" text-anchor="middle" style="display:none">HAZARD LIGHTS</text>`);   // shown when both signals are on
+  // turn signals: lamps at the corners and an arrow beside the nose; switched on and off by the live feed, not by this redraw
+  for (const [c, x] of [['bl', L], ['br', R]]) { const s2 = c === 'bl' ? -1 : 1;
+    o.push(`<circle class="sig ${c}" cx="${x + s2 * -10}" cy="${T + 12}" r="6"/><circle class="sig ${c}" cx="${x + s2 * -10}" cy="${B - 12}" r="6"/>`);
+    o.push(`<path class="sig ${c}" transform="translate(${x + s2 * 46} ${T + 10}) scale(${s2} 1)" d="M-14 -5 H2 V-12 L16 0 L2 12 V5 H-14z"/>`); }
+  // seats: front row has belt data, rows two and three do not
+  const seat = (x, y, cls, strap) => `<rect class="seat ${cls}" x="${x}" y="${y}" width="56" height="58" rx="10"/>` + (strap ? `<line class="strap" x1="${x + 10}" y1="${y + 8}" x2="${x + 46}" y2="${y + 50}"/>` : '');
+  const fy = T + 142, drv = be.driver, pas = be.pass, seated = be.pass_seated || pas === 'buckled';
+  o.push(seat(L + 26, fy, drv === 'buckled' ? 'ok' : drv === 'unbuckled' ? 'bad' : '', drv === 'buckled'));
+  o.push(seat(R - 82, fy, pas === 'buckled' ? 'ok' : seated && pas === 'unbuckled' ? 'bad' : '', pas === 'buckled'));
+  o.push(`<text class="${drv === 'unbuckled' ? 'warnt' : 'sm'}" x="${L + 54}" y="${fy + 74}" text-anchor="middle">${drv === 'buckled' ? 'Buckled' : drv === 'unbuckled' ? '▲ Unbuckled' : 'Driver'}</text>`);
+  o.push(`<text class="${seated && pas === 'unbuckled' ? 'warnt' : 'sm'}" x="${R - 54}" y="${fy + 74}" text-anchor="middle">${pas === 'buckled' ? 'Buckled' : seated ? '▲ Unbuckled' : d.belts ? 'Airbag off' : 'Passenger'}</text>`);
+  for (const [y, xs] of [[fy + 104, [L + 12, L + 132]], [fy + 196, [L + 12, L + 72, L + 132]]]) for (const x of xs) o.push(seat(x, y, 'nodata'));   // middle row has two seats, back row three
+  o.push(`<text class="sm" x="${(L + R) / 2}" y="${fy + 184}" text-anchor="middle">no belt data for rear seats</text>`);
+  // doors: front doors swing out from a hinge at the front, sliding doors move back and out, the tailgate lifts
+  const fd = (side, open) => { const x = side ? R : L, s = side ? 1 : -1, y0 = T + 132, y1 = T + 218;
+    return open ? `<line class="door open" x1="${x}" y1="${y0}" x2="${x + s * 62}" y2="${y0 + 60}"/><text class="warnt" x="${x + s * 66}" y="${y0 + 80}" text-anchor="middle">▲ OPEN</text>`
+                : `<line class="door" x1="${x}" y1="${y0}" x2="${x}" y2="${y1}"/>`; };
+  const sd = (side, open) => { const x = side ? R : L, s = side ? 1 : -1, y0 = T + 232, y1 = T + 330;
+    return open ? `<line class="door open" x1="${x + s * 12}" y1="${y0 + 46}" x2="${x + s * 12}" y2="${y1 + 46}"/><text class="warnt" x="${x + s * 44}" y="${y0 + 100}" text-anchor="middle">▲ OPEN</text>`
+                : `<line class="door" x1="${x}" y1="${y0}" x2="${x}" y2="${y1}"/>`; };
+  o.push(fd(0, dr.fl), fd(1, dr.fr), sd(0, dr.rl), sd(1, dr.rr));
+  o.push(dr.tail ? `<line class="door open" x1="${L + 30}" y1="${B + 16}" x2="${R - 30}" y2="${B + 16}"/><text class="warnt" x="${(L + R) / 2}" y="${B + 38}" text-anchor="middle">▲ TAILGATE OPEN</text>`
+                 : `<line class="door" x1="${L + 34}" y1="${B}" x2="${R - 34}" y2="${B}"/>`);
+  o.push(`<text class="sm" x="${(L + R) / 2}" y="${H - 28}" text-anchor="middle">${high ? 'High beams on' : low ? 'Headlights on' : li.park ? 'Parking lights on' : 'Headlights off'}</text>`);
+  o.push(`<text class="sm" x="${(L + R) / 2}" y="${T + 36}" text-anchor="middle">front</text>`);
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Overhead view of the van">${o.join('')}</svg>`;
+}
+// Route trace on the Trip tab: the comma's GPS breadcrumbs for this trip, north up. No map tiles, so it works with no internet.
+function tripMap(d) {
+  const g = d.gps, tr = d.trail || [], el = $('tripmap'), W = el.clientWidth || 600, H = el.clientHeight || 300;
+  const compass = h => ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(h / 45) % 8];
+  $('gpsgrid').innerHTML = g ? vcell('Position', `${Math.abs(g.lat).toFixed(4)}° ${g.lat >= 0 ? 'N' : 'S'} <span class="k">${Math.abs(g.lon).toFixed(4)}° ${g.lon >= 0 ? 'E' : 'W'}</span>`)
+    + vcell('Heading', `${compass(g.heading)} <span class="k">${g.heading}°</span>`) + vcell('Altitude', vu(g.alt_ft, ' ft')) + vcell('GPS accuracy', '±' + vu(g.acc_ft, ' ft'))
+    : vcell('Position', 'no GPS fix yet');
+  if (tr.length < 2 || !g) { el.innerHTML = '<p class="note" style="padding:10px">The route appears here once the van has moved a little.</p>'; $('mapkey').textContent = ''; return; }
+  const k = Math.cos(tr[0][0] * Math.PI / 180), pts = tr.concat([[g.lat, g.lon]]).map(([la, lo]) => [(lo - tr[0][1]) * 111320 * k, -(la - tr[0][0]) * 111320]);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const pad = 34, sc = Math.min((W - 2 * pad) / Math.max(x1 - x0, 60), (H - 2 * pad) / Math.max(y1 - y0, 60));
+  const X = x => (W - (x1 - x0) * sc) / 2 + (x - x0) * sc, Y = y => (H - (y1 - y0) * sc) / 2 + (y - y0) * sc, me = pts[pts.length - 1];
+  // scale bar: a round number of miles or feet about a fifth of the width
+  const want = W / 5 / sc, steps = [100, 250, 500, 1000, 2640, 5280, 10560, 26400, 52800, 105600, 264000, 528000].map(f => f * 0.3048), bar = steps.reduce((a, b) => Math.abs(b - want) < Math.abs(a - want) ? b : a);
+  const ft = Math.round(bar / 0.3048), lab = ft >= 2640 ? `${ft / 5280} mi` : `${ft} ft`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Route this trip"><polyline class="path" points="${pts.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ')}"/>
+    <circle class="start" cx="${X(pts[0][0])}" cy="${Y(pts[0][1])}" r="6"/><text x="${X(pts[0][0]) + (X(pts[0][0]) > W - 60 ? -10 : 10)}" y="${Y(pts[0][1]) + 4}" text-anchor="${X(pts[0][0]) > W - 60 ? 'end' : 'start'}">start</text>
+    <path class="me" d="M0 -11 L8 9 L0 4 L-8 9z" transform="translate(${X(me[0])} ${Y(me[1])}) rotate(${g.heading})"/>
+    <line class="scale" x1="14" y1="${H - 14}" x2="${14 + bar * sc}" y2="${H - 14}"/><text x="${20 + bar * sc}" y="${H - 10}">${lab}</text>
+    <path d="M${W - 22} 34 l6 0 l-6 -18 l-6 18z" fill="#a4abb6"/><text x="${W - 22}" y="48" text-anchor="middle">N</text></svg>`;
+  $('mapkey').textContent = 'north is up';
+}
+// The comma's temperature over the whole trip, as a small line: does it warm up and hold, or keep climbing?
+function traceSvg(tr) {
+  if (tr.length < 2) return '<p class="note" style="margin:6px 4px">The temperature line appears after a minute of driving.</p>';
+  const W = 760, H = 150, L = 40, B = 22, T = 8, t1 = Math.max(2, tr[tr.length - 1][0]), fs = tr.map(p => p[1]), lo = Math.floor((Math.min(...fs) - 5) / 10) * 10, hi = Math.ceil((Math.max(...fs) + 5) / 10) * 10;
+  const X = t => L + t / t1 * (W - L - 8), Y = f => T + (hi - f) / (hi - lo) * (H - T - B), o = [];
+  for (let f = lo; f <= hi; f += (hi - lo) > 60 ? 20 : 10) o.push(`<line x1="${L}" x2="${W - 8}" y1="${Y(f)}" y2="${Y(f)}" stroke="#2b3b4b"/><text x="${L - 6}" y="${Y(f) + 4}" text-anchor="end">${f}°</text>`);
+  if (hi >= 212) o.push(`<line x1="${L}" x2="${W - 8}" y1="${Y(212)}" y2="${Y(212)}" stroke="#ffb302" stroke-dasharray="6 5"/><text x="${W - 12}" y="${Y(212) - 4}" text-anchor="end" style="fill:#ffb302">too hot 212°</text>`);
+  o.push(`<text x="${L}" y="${H - 5}">start</text><text x="${W - 8}" y="${H - 5}" text-anchor="end">${t1.toFixed(0)} min</text>`);
+  o.push(`<path d="M${tr.map(p => `${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`).join(' L')}" fill="none" stroke="#4dacff" stroke-width="2" stroke-linejoin="round"/>`);
+  const mi = fs.indexOf(Math.max(...fs)); o.push(`<circle cx="${X(tr[mi][0])}" cy="${Y(tr[mi][1])}" r="4" fill="#fff"/><text x="${Math.min(W - 60, X(tr[mi][0]) + 8)}" y="${Math.max(14, Y(tr[mi][1]) - 6)}" style="fill:#d4d8dd">highest ${tr[mi][1]}°</text>`);
+  return `<svg class="trace" viewBox="0 0 ${W} ${H}" role="img" aria-label="Comma temperature this trip">${o.join('')}</svg>`;
+}
+async function vanLoad() {
+  try {
+    const d = await (await fetch('/van', { cache: 'no-store' })).json(), t = d.trip;
+    const mm = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    const by = k => `${mm(t.sec[k])} <span class="k">${t.mi[k]} mi</span>`;
+    // grouped: the trip, who drove (you, Honda ACC, openpilot: the same order and colors as everywhere else), fuel
+    const tot = Math.max(1, t.sec.manual + t.sec['stock ACC'] + t.sec.openpilot), pct = k => (t.sec[k] / tot * 100).toFixed(1);
+    const who = (k, name, cls) => `<div class="${cls}"><div class="k">${name}</div><div class="n">${mm(t.sec[k])} <span class="k">${t.mi[k]} mi · ${Math.round(t.sec[k] / tot * 100)}%</span></div></div>`;
+    const grp = (title, cells, cols) => `<h4>${title}</h4><div class="cells" style="grid-template-columns:repeat(${cols},1fr)">${cells}</div>`;
+    $('tripgrid').innerHTML = grp('This trip', vcell('Distance', vu(t.miles, ' mi')) + vcell('Time', vu(t.min, ' min')), 2)
+      + '<h4>Who drove</h4>' + `<div class="whobar"><i class="man" style="width:${pct('manual')}%"></i><i class="acc" style="width:${pct('stock ACC')}%"></i><i class="op" style="width:${pct('openpilot')}%"></i></div>`
+      + `<div class="cells whocells" style="grid-template-columns:repeat(3,1fr)">${who('manual', 'You', 'man') + who('stock ACC', 'Honda ACC', 'acc') + who('openpilot', 'openpilot', 'op')}</div>`
+      + grp('Fuel (approximate)', vcell('Average mpg', vu(t.mpg, '')) + vcell('Last minute mpg', vu(t.mpg_1min, '')) + vcell('Fuel used', vu(t.gal, ' gal')), 3);
+    try { tripMap(d); } catch (e) { $('tripmap').textContent = 'Could not draw the route'; }
+    try { $('vanpic').innerHTML = vanPic(d); if (hist.length) vanLive(hist[hist.length - 1]); } catch (e) { $('vanpic').textContent = 'Could not draw the van picture: ' + e.message; }
+    // small range gauges: a track from lo to hi, the usual range shaded, a marker at the value
+    const vg = (name, v, unit, lo, hi, a, b, dp = 0) => { const pc = x => Math.max(0, Math.min(100, (x - lo) / (hi - lo) * 100));
+      return `<div class="vg"><span>${name}</span><div class="trk"><div class="ok" style="left:${pc(a)}%;width:${pc(b) - pc(a)}%"></div>${v == null ? '' : `<div class="mk" style="left:${pc(v)}%"></div>`}</div><span class="v">${v == null ? '—' : v.toFixed(dp) + unit}</span><div class="ends"><span>${lo}</span><span>usual ${a} to ${b}</span><span>${hi}</span></div></div>`; };
+    // switches and warning lights: a dim chip is off, a blue one is on, amber with a triangle is a warning
+    const sw = d.sw || {}, lamp = (name, v, warn) => `<span class="lamp${v == null ? ' na' : v ? (warn ? ' warn' : ' on') : ''}">${v && warn ? '▲ ' : ''}${name}</span>`;
+    const wip = sw.wiper_sw == null && sw.wiping == null ? null : (sw.wiper_sw || sw.wiping) ? 1 : 0;
+    const lamps = '<h4>Switches and warnings</h4><div class="lamps">'
+      + lamp('Collision braking off', sw.cmbs_off, 1) + lamp('VSA off', sw.vsa_off, 1) + lamp('Hood open', sw.hood, 1) + lamp('Low fuel', sw.low_fuel, 1)
+      + lamp('Parking brake', sw.park_brake) + lamp('Brake hold', sw.brake_hold) + lamp(sw.locked === 0 ? 'Doors unlocked' : 'Doors locked', sw.locked == null ? null : sw.locked)
+      + lamp('Cruise MAIN', sw.main) + lamp('LKAS on', sw.lkas) + lamp('Paddle shift' + (sw.paddle ? ' · ' + sw.paddle : ''), sw.paddle) + lamp('Sport', sw.sport) + lamp('SNOW', sw.snow)
+      + lamp('A/C' + (sw.compressor ? ' · compressor running' : ''), sw.ac) + lamp('Rear defrost', sw.defrost)
+      + lamp('Wipers' + (sw.wiper_sw ? ' · ' + ['', 'intermittent', 'low', 'high'][sw.wiper_sw] : ''), wip) + lamp('Parking lights', sw.park_lights)
+      + (d.dash_msg ? lamp('Dash says: ' + d.dash_msg, 1, 1) : '') + '</div>';
+    $('vangrid').innerHTML = lamps + '<h4>Engine and battery</h4>' + vg('Engine coolant', d.coolant_f, ' °F', 0, 260, 150, 220) + vg('Engine load', d.load, ' %', 0, 100, 0, 100) + vg('Air into engine', d.intake_f, ' °F', -20, 160, 0, 120) + vg('Battery, engine running', d.volts, ' V', 11, 16, 13.2, 14.8, 1)
+      + '<h4>Fuel, weather and service</h4>' + vg('Fuel level (rough)', d.fuel_pct, ' %', 0, 100, 15, 100) + vg('Outside air', d.outside_f, ' °F', -20, 120, 20, 100) + vg('Oil life', d.oil_life, ' %', 0, 100, 15, 100)
+      + (d.tpms_warning ? '<p class="note" style="color:var(--serious)">▲ Tire pressure warning is on</p>' : '');
+    { const c = d.comma || {}, cpu = c.cpu && c.cpu.length ? c.cpu : null, avg = cpu ? cpu.reduce((a, b) => a + b, 0) / cpu.length : null, nerr = Object.keys(info.errors || {}).length;
+      const hot = d.thermal && d.thermal !== 'ok' && d.thermal !== 'green';
+      const cores = cpu ? `<div class="cores">${cpu.map(v => `<i title="${v}%"><b style="height:${Math.max(4, v)}%"></b></i>`).join('')}<span>each of its ${cpu.length} processor cores</span></div>` : '';
+      $('commagrid').innerHTML = '<h4>How hard the comma is working</h4>' + vg('Processor load', avg, ' %', 0, 100, 0, 80) + cores + vg('Memory in use', c.mem, ' %', 0, 100, 0, 80) + vg(`Fan${c.fan_rpm ? ' · ' + c.fan_rpm.toLocaleString() + ' rpm' : ''}`, c.fan, ' %', 0, 100, 0, 100)
+        + '<h4>Temperature</h4>' + vg(`Hottest part${c.max_f != null ? ` · highest this trip ${c.max_f} °F` : ''}`, d.comma_f, ' °F', 60, 230, 80, 198)
+        + `<p class="note" style="margin:4px 4px 0;${hot ? 'color:var(--serious)' : ''}">${hot ? '▲ ' : ''}Heat status: ${d.thermal || '—'}. The comma calls itself too hot at 212 °F.</p>` + traceSvg(c.trace || [])
+        + '<h4>Other</h4><div class="cells" style="grid-template-columns:repeat(3,1fr)">' + vcell('Storage', d.comma_free == null ? '—' : d.comma_free <= 12 ? 'full <span class="k">oldest drives roll off</span>' : vu(d.comma_free, ' % free')) + vcell('Van battery', vu(d.volts, ' V')) + (nerr ? vcell('Unreadable messages', String(nerr), true) : vcell('Data', info.source === 'replay' ? 'replay' : 'live')) + '</div>'; }
+  } catch (e) { $('vangrid').textContent = 'Van data did not load: ' + e.message; }
+}
+function setTab(name) {
+  tab = name; health();
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('sel', b.dataset.tab === name));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 't-' + name));
+  clearInterval(vanTimer); vanTimer = null;
+  if (name === 'van' || name === 'trip' || name === 'comma') { vanLoad(); vanTimer = setInterval(vanLoad, 1000); }
+  setCam(name === 'cameras');
+  if (hist.length) { tiles(hist[hist.length - 1]); gBall(hist[hist.length - 1]); motion(hist[hist.length - 1]); scope(hist[hist.length - 1]); }
+  drawAll();
+}
+// two taps so a bump does not wipe a record; it clears only the dashboard's own numbers
+{ let armed = null; const b = $('greset'), off = () => { clearTimeout(armed); armed = null; b.textContent = 'Reset most'; };
+  b.addEventListener('click', () => { if (!armed) { b.textContent = 'Tap again to reset'; armed = setTimeout(off, 3000); return; }
+    off(); fetch('/control?cmd=reset_g').then(() => { gMax = { left: 0, right: 0, brake: 0, gas: 0 }; gRec = {}; gQuiet = performance.now() + 10000; }); }); }
+// i buttons: open the .pop that follows the card header; tap the i again, the ×, or anywhere else to close
+document.addEventListener('click', e => { const b = e.target.closest('.info'), inPop = e.target.closest('.pop') && !e.target.closest('.popx');
+  for (const c of document.querySelectorAll('.haspop')) { const pop = c.querySelector('.pop'), btn = c.querySelector('.info'); if (!pop || !btn) continue;
+    const open = b === btn ? pop.hidden : (inPop && pop.contains(e.target)); pop.hidden = !open; btn.setAttribute('aria-expanded', open); } });
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); });
+
+function connect() {
+  const es = new EventSource('/events');
+  es.addEventListener('history', e => { hist = JSON.parse(e.data).map(derive); lastAny = Date.now(); if (hist.length) { lastRecv = lastAny; carLive = hist[hist.length - 1].car_live !== false; tiles(hist[hist.length - 1]); } drawAll(); });
+  es.addEventListener('info', e => { lastAny = Date.now(); info = JSON.parse(e.data); showInfo(); });
+  es.onmessage = e => {
+    const f = derive(JSON.parse(e.data)); lastRecv = lastAny = Date.now(); carLive = f.car_live !== false;   // a paused replay repeats one frame, so derive it even if it is not new
+    if (hist.length && f.t < hist[hist.length - 1].t - 0.5) hist = [];     // seek backwards
+    if (!hist.length || f.t > hist[hist.length - 1].t) { if (hist.length) hist[hist.length - 1].radar = null; hist.push(f); }   // radar objects are not kept in the 60 s history
+    while (hist.length && hist[0].t < f.t - WINDOW - 2) hist.shift();
+    tiles(f); drawAll(); gBall(f); motion(f); scope(f); camDraw(f);
+  };
+  es.onerror = () => { es.close(); setTimeout(connect, 2000); };
+}
+connect();
+</script>
+</body>
+</html>

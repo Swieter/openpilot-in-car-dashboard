@@ -1,0 +1,11 @@
+# raw drives hold your VIN, location and more: never commit them
+logs/
+*.zst
+*.bz2
+*.hevc
+*.ts
+!sample/**/rlog.zst
+dashboard/bookmarks*.csv
+__pycache__/
+.venv/
+.DS_Store
