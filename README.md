@@ -95,6 +95,18 @@ The comma leaves its usual Wi-Fi while tethering is on. For a full-screen page, 
 - [Using this on another car, or adding yours](docs/other-vehicles.md)
 - [2018 Honda Odyssey CAN map](https://github.com/Swieter/honda-odyssey-2018-can), the list of car signals behind the Honda numbers
 
+## Ideas
+
+Things that would be fun or useful to try. None of these are planned or promised. Pick one up if you like it, or open an issue with your own.
+
+- **More cars.** A file for each new car, starting with other Hondas. [Here's how to add yours](docs/other-vehicles.md).
+- **Try the plain page in another car.** It has only been tested with drives from this van.
+- **Asked and actual.** One gauge that shows what openpilot asked for next to what the car did.
+- **Signal detective.** Parked, for kids: open a door or press a button and see which signal changes.
+- **Drive summary.** Downshifts, smoothness and the moments you marked, after each trip.
+- **Two drives side by side.** Replay a before and an after together.
+- **Newer openpilot versions.** Check that everything still works when comma puts out a release.
+
 ## Credits and license
 
 Made by [Swieter](https://github.com/Swieter) and [Claude](https://claude.com), Anthropic's AI. Swieter owns the van, decided what it should show and tested it on the road. Claude wrote most of the code and the docs.
