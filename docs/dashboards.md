@@ -89,6 +89,8 @@ Meant for a glance: big numbers, no charts, no scrolling. Built for an iPhone in
 - The same gauge, with who is driving. When openpilot drives, a label says what is holding the speed: SET SPEED, FOLLOWING, or MODEL, which means openpilot's reading of the road.
 - **MAX** is the speed you set. **PLAN** is where openpilot is heading over the next 2.5 seconds. **PCM_SPEED** is the speed it asks the van's cruise control for.
 - **CAR AHEAD** is its speed and distance. **PCM_GAS** is the most gas openpilot allows the van, out of 198.
+- **STEERING** shows who is turning the wheel: you, openpilot, or openpilot with your hands helping ("+ you"). The small wheel turns with the real one.
+- **ONCOMING** is the speed of the nearest car coming the other way, from the radar. It appears when there is one and clears 3 seconds after the last. The radar only sees them on roads without much between the directions.
 - The compass letters come from GPS, so they hold their last value when stopped.
 
 **Trip** shows time, miles and who drove, for this drive and for all drives since the last long stop.
