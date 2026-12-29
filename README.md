@@ -106,6 +106,9 @@ Things that would be fun or useful to try. None of these are planned or promised
 - **Road type and lines.** Highway or two-lane, solid or dashed. openpilot doesn't report either, so it would need a map or its own look at the camera.
 - **Who is steering, on the phone.** You, openpilot, or openpilot with your hands helping. The iPad page has this on its Steering tab.
 - **Oncoming speed, on the phone.** The nearest car coming the other way, from the radar. The iPad page shows them on its Following tab.
+- **A better compass on the phone.** More than two letters, such as a dial or the heading in degrees.
+- **A simpler phone page.** PCM_GAS and PCM_SPEED were there to track down a surging problem. Without them there is room for something else, or for bigger numbers.
+- **Better trip tracking.** Split a drive into segments, for example between stops, and show them clearly.
 - **Signal detective.** Parked, for kids: open a door or press a button and see which signal changes.
 - **Drive summary.** Downshifts, smoothness and the moments you marked, after each trip.
 - **Two drives side by side.** Replay a before and an after together.
