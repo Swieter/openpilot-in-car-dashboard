@@ -11,6 +11,7 @@ from vehicles.generic import Generic
 
 EXTRA_SERVICES = ["deviceState", "peripheralState", "gpsLocationExternal", "gpsLocation"]
 M_PER_MILE = 1609.344
+SPIN_MPH = 6           # one wheel this much faster than another: more than the tightest turn makes
 DAY_GAP_S = 4 * 3600   # van off this long ends the "all drives" totals; shorter stops (fuel, food) add up
 
 
@@ -55,6 +56,7 @@ class Van:
     self.gear = None
     self.reset_gmax(by_hand=False)
     self.tires0 = None
+    self.spin_t = None      # when a wheel last spun or locked
     self.trail = []         # (lat, lon) breadcrumbs for the Trip tab
     self.comma_max, self.comma_trace, self.comma_t = None, [], 0.0   # the comma's own temperature this trip
     self.recent = deque()   # (t, miles, gallons), about one a second, last minute
@@ -119,7 +121,7 @@ class Van:
       self.x["gps"] = None
       return
     lat, lon = g.latitude, g.longitude
-    self.x["gps"] = {"lat": round(lat, 5), "lon": round(lon, 5), "alt_ft": round(g.altitude * 3.28084), "heading": round(g.bearingDeg % 360),
+    self.x["gps"] = {"lat": round(lat, 5), "lon": round(lon, 5), "alt_ft": round(g.altitude * 3.28084), "heading": round(g.bearingDeg) % 360,
                      "acc_ft": round(getattr(g, "horizontalAccuracy", 0) * 3.28084), "mph": round(g.speed * 2.23694, 1)}
     if self.trail:
       la, lo = self.trail[-1]
@@ -147,8 +149,13 @@ class Van:
       self.mode_miles[mode] += mi
       self.day["sec"][mode] += dt
       self.day["mi"][mode] += mi
+    # A spinning or locked wheel fools the speed, and so the acceleration worked out from it: no records then or just after.
+    w = v.get("wheels")
+    if w and max(w) - min(w) > SPIN_MPH:
+      self.spin_t = t
+    spun = self.spin_t is not None and 0 <= t - self.spin_t < 2
     la, a = self.x.get("lat_g"), v.get("a_ego")
-    if la is not None and a is not None and abs(la) <= G_MAX and abs(a) <= G_MAX * 9.81 and v.get("v_ego", 0.0) > 1.34:
+    if la is not None and a is not None and abs(la) <= G_MAX and abs(a) <= G_MAX * 9.81 and not spun and v.get("v_ego", 0.0) > 1.34:
       m, lo = self.gmax, a / 9.81
       m["left"], m["right"] = max(m["left"], la), max(m["right"], -la)
       m["gas"], m["brake"] = max(m["gas"], lo), max(m["brake"], -lo)

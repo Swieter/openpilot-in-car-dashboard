@@ -175,6 +175,19 @@ class HondaSignals(unittest.TestCase):
     st = State(car=("HONDA_ODYSSEY", True))
     self.assertEqual([k for k in LIMITS if k not in {**st.frame(), **st.van.report(st.v)}], [])    # every name is one the pages get
 
+  def test_wheel_spin_is_not_a_record(self):
+    van = Van(HondaOdyssey2018())
+    def drive(t, a, wheels):
+      van._drive(t, {"v_ego": 3.0, "a_ego": a, "wheels": wheels})
+    van.x["lat_g"] = 0.1
+    drive(1.0, 2.0, [7, 8, 7, 8])
+    drive(1.1, 9.2, [20, 7, 7, 7])        # the front left wheel spins
+    drive(1.6, -7.0, [8, 7, 7, 7])        # and grips again
+    self.assertAlmostEqual(van.gmax["gas"], 2.0 / 9.81)
+    self.assertEqual(van.gmax["brake"], 0.0)
+    drive(4.0, -3.0, [7, 7, 7, 7])
+    self.assertAlmostEqual(van.gmax["brake"], 3.0 / 9.81)
+
   def test_tire_without_reading(self):
     x = self.van((0x335, 0, [100, 0, 100, 100, 0, 0, 0, 0]))
     self.assertEqual([p is None for p in x["tires_psi"]], [True, False, False, False])
