@@ -36,14 +36,6 @@
   #top { display: flex; flex-direction: column; align-items: center; flex: none; }
   /* the same gauge as the big dashboard's top bar: speed, RPM arc, MAX, gear, and the halo that says who is driving */
   #gauge { width: min(56vw, 27dvh); height: min(56vw, 27dvh); flex: none; overflow: visible; margin: 10px 0 6px; }
-  #dial { position: relative; width: 100%; display: flex; justify-content: center; }
-  .side { position: absolute; top: 50%; transform: translateY(-50%); width: calc((100% - min(56vw, 27dvh)) / 2 - 6px); display: flex; flex-direction: column; align-items: center; }
-  .side.l { left: 0; } .side.r { right: 0; }
-  .side .k { font-size: 11px; color: var(--text3); letter-spacing: .03em; } .side i { font-style: normal; font-size: 12px; color: var(--text3); white-space: nowrap; }
-  .side b { font-size: 14px; font-weight: 500; white-space: nowrap; } #onc b { font-size: 30px; line-height: 1.15; font-variant-numeric: tabular-nums; color: #e27545; }
-  #steer { color: var(--you); } #steer.op { color: var(--op); }
-  #steer svg { width: 40px; height: 40px; margin: 4px 0; fill: none; stroke: currentColor; stroke-width: 3.5; }
-  #onc { visibility: hidden; } #onc.on { visibility: visible; }
   #gauge text { fill: var(--text); font-family: inherit; text-anchor: middle; font-variant-numeric: tabular-nums; }
   #g-halo { fill: none; stroke: #7f8a98; stroke-width: 3; }
   body.openpilot #g-halo, body.acc #g-halo { stroke-width: 7; stroke: var(--auto); filter: drop-shadow(0 0 7px var(--auto)); }
@@ -89,7 +81,7 @@
   .sp .v small { font-size: .55em; font-weight: 400; display: inline-block; width: 1.55ch; text-align: left; }   /* the decimal: always the same width, so the three speeds line up digit for digit */
   .sp.r1 .v, .sp.r2 .v { font-size: clamp(40px, min(36cqh, 36cqw), 84px); }
   .sp .u { font-size: 17px; line-height: 1.25; color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  #v-trend { font-size: min(17px, 11.2cqw); white-space: nowrap; font-weight: 500; line-height: 22px; height: 22px; color: var(--text); }
+  #v-trend { font-size: 17px; font-weight: 500; height: 22px; color: var(--text); }
   #v-trend.steady { color: var(--text3); font-weight: 400; }
   /* Trip view: how long, how far, and who drove. Same cards, same you / Honda ACC / openpilot colors. */
   #trip { flex: 1; min-height: 0; display: none; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 2.7fr 8px 3fr 2.3fr; gap: 6px; }
@@ -146,13 +138,6 @@
 </head>
 <body class="manual">
   <div id="top">
-    <div id="dial">
-    <!-- who is turning the wheel. The wheel turns with the real one. -->
-    <div class="side l" id="steer"><span class="k">STEERING</span>
-      <svg viewBox="-20 -20 40 40" aria-hidden="true"><g id="s-wheel"><circle r="16"/><path d="M-16 0H-5M5 0H16M0 5V16"/><circle r="5"/></g></svg>
-      <b id="s-who">—</b><i id="s-help">&nbsp;</i></div>
-    <!-- the nearest car coming the other way, from the radar. Empty when there is none. -->
-    <div class="side r" id="onc" data-has="radar"><span class="k">ONCOMING</span><b id="o-mph"></b><i>mph</i></div>
     <svg id="gauge" viewBox="0 0 180 180">
       <circle id="g-halo" cx="90" cy="90" r="85"/>
       <path id="g-track" data-has="rpm" d="M 39.1 140.9 A 72 72 0 1 1 140.9 140.9"/>
@@ -164,7 +149,6 @@
       <text id="v-gear" x="90" y="169" font-size="24" font-weight="500">—</text>
       <text id="v-rpm" data-has="rpm" x="90" y="50" font-size="11" style="fill:var(--text3)">— rpm</text>
     </svg>
-    </div>
     <div id="topr">
       <div id="who">—</div>
       <div id="tabs"><button id="tab-speeds" class="on">SPEEDS</button><button id="tab-trip">TRIP</button></div>
@@ -242,7 +226,6 @@ const RING = 2 * Math.PI * 72 * 0.75;
 const SPAN = 60;          // seconds of frames kept
 const HOLD_S = 1.0;
 let charge = null, chargeNext = null, chargeT = 0, subKey = null;
-let handsT = -99, oncT = -99;
 let source = 'live', hist = [], lastRecv = 0, downAt = [], lastGear = null, gearFlash = 0;
 
 // Same rule as the big dashboard: a speed target far below our speed, or sent while braking, is openpilot's
@@ -283,15 +266,6 @@ function show(f) {
     $('sub').innerHTML = f.override ? 'you are pressing the gas' : who === 'openpilot' && f.op_long === false ? 'only steering' : C ? `<span class="chip ${C[1]}">${C[0]}</span>` : '&nbsp;'; }
   const a = $('alert'); if (!tripNote) { a.textContent = f.alert || ''; a.className = f.alert_status === 'critical' ? 'critical' : ''; }
   $('compass').textContent = f.heading == null ? '' : ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(f.heading / 45) % 8];
-  // Steering: openpilot, you, or openpilot with your hands helping. A touch has to be gone for a second before it clears.
-  if (f.steer_hands) handsT = f.t;
-  { const op = !!f.lat_active, help = op && f.t >= handsT && f.t - handsT < HOLD_S;
-    $('steer').classList.toggle('op', op); $('s-who').textContent = op ? 'openpilot' : 'you'; $('s-help').textContent = help ? '+ you' : '\u00a0';
-    $('s-wheel').setAttribute('transform', `rotate(${-(f.steer_deg || 0)})`); }
-  // Oncoming: the nearest radar object moving toward us over the ground. The number stays 3 s, since they pass quickly.
-  { const o = (f.radar || []).filter(p => f.mph + p[2] < -10).sort((a, b) => a[1] - b[1])[0];
-    if (o) { oncT = f.t; $('o-mph').textContent = Math.round(-(f.mph + o[2])); }
-    $('onc').classList.toggle('on', f.t >= oncT && f.t - oncT < 3); }
   $('v-act').textContent = fmt(f.mph, 0);
   $('g-set').textContent = 'MAX ' + (f.set_mph ? setMph(f.set_mph) : '—');
   $('g-rpm').setAttribute('stroke-dasharray', (Math.min(1, (f.rpm || 0) / (V.rpm_max || 1)) * RING).toFixed(1) + ' 400');

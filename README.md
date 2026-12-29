@@ -104,6 +104,8 @@ Things that would be fun or useful to try. None of these are planned or promised
 - **Asked and actual.** One gauge that shows what openpilot asked for next to what the car did.
 - **Which lane you're in.** Work it out from the lane lines and road edges openpilot sees, such as "lane 2 of 3".
 - **Road type and lines.** Highway or two-lane, solid or dashed. openpilot doesn't report either, so it would need a map or its own look at the camera.
+- **Who is steering, on the phone.** You, openpilot, or openpilot with your hands helping. The iPad page has this on its Steering tab.
+- **Oncoming speed, on the phone.** The nearest car coming the other way, from the radar. The iPad page shows them on its Following tab.
 - **Signal detective.** Parked, for kids: open a door or press a button and see which signal changes.
 - **Drive summary.** Downshifts, smoothness and the moments you marked, after each trip.
 - **Two drives side by side.** Replay a before and an after together.
