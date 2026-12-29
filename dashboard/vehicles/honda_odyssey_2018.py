@@ -175,11 +175,13 @@ class HondaOdyssey2018(Generic):
           sw["lkas"] = bytes(m.dat)[0] & 1   # LKAS_HUD: LKAS_READY, follows the LKAS button
 
   def _can(self, a, d, v_ego, x, sw):
-    if a == 0x335 and all(50 < b < 250 for b in d[:4]):
+    if a == 0x335 and len(d) >= 4:
       # Sent as front right, front left, rear right, rear left. Each corner was proven by letting air out and
       # pumping it back, one tire at a time.
       # Kept here as front left, front right, rear left, rear right, the order the page draws them.
-      x["tires"] = [d[i] * PSI_PER_COUNT for i in (1, 0, 3, 2)]
+      # 0 is a sensor that has not reported. That tire shows a dash and the others stay.
+      if any(d[:4]):
+        x["tires"] = [d[i] * PSI_PER_COUNT or None for i in (1, 0, 3, 2)]
     elif a == 0x333:
       x["tpms_warning"] = bool((d[0] >> 1) & 1)
     elif a == 0x324 and d[0]:

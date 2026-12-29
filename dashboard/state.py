@@ -5,6 +5,7 @@ capnp log.Event objects. Read-only: only reads fields.
 """
 from collections import deque
 
+from limits import RADAR_MPH, check
 from overlay import CAM_EVENTS, Overlay
 from van import EXTRA_SERVICES, Van, driving_mode
 from vehicles import SERVICES as CAR_SERVICES, pick
@@ -93,7 +94,7 @@ class State:
       elif self.t - s[2] > 0.6 or self.t < s[2]:
         del tracks[k], seen[k]
         continue
-      if self.t - s[0] >= 0.3:
+      if self.t - s[0] >= 0.3 and abs(self.v.get("v_ego", 0.0) + tr[2]) * MS_TO_MPH <= RADAR_MPH:
         out.append([round(tr[1] * 3.28084, 1), round(tr[0] * 3.28084), round(tr[2] * MS_TO_MPH, 1)])
     for k in [k for k in seen if k not in tracks]:
       del seen[k]
@@ -223,4 +224,4 @@ class State:
     for k, x in f.items():
       if isinstance(x, float):
         f[k] = round(x, 3)
-    return f
+    return check(f)

@@ -60,6 +60,8 @@ A switch or warning light works the same way: set `sw["my_switch"]` to 1 or 0 an
 
 These appear on the Van tab (called Car on other cars). A value for the top bar, a chart or the phone page takes more: add it to `frame()` in `dashboard/state.py`, then draw it in `index.html` or `phone.html`. Follow the [design rules](design.md), and hide it with a word in `PAGE["has"]` so cars without it stay clean.
 
+Give a new value a believable range in `dashboard/limits.py`, so an empty or garbled message shows a dash. `python tools/check_values.py <folder>` prints the lowest and highest of each value in your drives.
+
 Messages the car sends on its own are all this can read. Values a scan tool has to ask for don't appear, because the dashboard never sends anything.
 
 ## More about car files

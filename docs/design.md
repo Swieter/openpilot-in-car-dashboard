@@ -25,6 +25,7 @@ Green and cyan are status colors in Astro. Here they say who is driving, which i
 - **Nothing jumps.** Text that comes and goes has a space reserved for it.
 - **Never color alone.** A warning also has a shape or a word.
 - **Blank beats wrong.** When a value is missing the page shows a dash, never a zero.
+- **A dash beats a wrong number.** Every main number has a believable range in `dashboard/limits.py`, such as 0 to 9,000 for rpm. Anything outside it shows as a dash.
 - **Say when it's rough.** Fuel, mpg and openpilot's target distance are labeled approximate on the page.
 - **Cause before effect.** The Drive charts run top to bottom: pedals, gear, rpm, acceleration, speed. Read straight down at one moment and you see the gas go on, the downshift, the rpm jump and the push.
 - **Two different jobs.** The iPad page is for studying a drive. The iPhone page is for a glance: big numbers, no charts, no scrolling.

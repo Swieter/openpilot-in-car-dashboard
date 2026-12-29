@@ -6,6 +6,7 @@ itself reports is read by its file in vehicles/, which fills x and sw here.
 import math
 from collections import deque
 
+from limits import G_MAX, check, sane
 from vehicles.generic import Generic
 
 EXTRA_SERVICES = ["deviceState", "peripheralState", "gpsLocationExternal", "gpsLocation"]
@@ -86,8 +87,7 @@ class Van:
     tires = self.x.get("tires")
     if tires is not self.tires_last:
       self.tires_last = tires
-      if self.tires0 is None:
-        self.tires0 = tires
+      self.tires0 = [a if a is not None else b for a, b in zip(self.tires0 or [None] * len(tires), tires)] if tires else self.tires0
 
   def _comma(self, ds, t):
     """Workload and warmth of the comma itself. Each reading is optional: an openpilot update may drop one."""
@@ -104,7 +104,7 @@ class Van:
       self.cpu_s = [0.7 * o + 0.3 * c for o, c in zip(old, x["cpu"])]
       x["cpu"] = [round(c) for c in self.cpu_s]
     f = x["comma_f"]
-    if f > 0:
+    if f > 0 and sane("comma_f", f) is not None:
       self.comma_max = f if self.comma_max is None else max(self.comma_max, f)
       # warming up: one point every 10 s for the whole trip, thinned when it gets long
       if self.t0 is not None and (not self.comma_trace or t - self.comma_t >= 10):
@@ -115,7 +115,7 @@ class Van:
 
   def _gps(self, g):
     """Position from the comma's own GPS. The trail keeps one point every 25 m or so, for this trip only."""
-    if not getattr(g, "hasFix", True) or (g.latitude == 0 and g.longitude == 0):
+    if not getattr(g, "hasFix", True) or (g.latitude == 0 and g.longitude == 0) or not (abs(g.latitude) <= 90 and abs(g.longitude) <= 180):
       self.x["gps"] = None
       return
     lat, lon = g.latitude, g.longitude
@@ -139,7 +139,7 @@ class Van:
     if self.t0 is None:
       self.t0 = t
     self.last_t = t
-    if 0 < dt < 2:
+    if 0 < dt < 2 and sane("mph", v.get("v_ego", 0.0) * 2.23694) is not None:
       mode = driving_mode(v)
       mi = v.get("v_ego", 0.0) * dt / M_PER_MILE
       self.miles += mi
@@ -148,7 +148,7 @@ class Van:
       self.day["sec"][mode] += dt
       self.day["mi"][mode] += mi
     la, a = self.x.get("lat_g"), v.get("a_ego")
-    if la is not None and a is not None and v.get("v_ego", 0.0) > 1.34:
+    if la is not None and a is not None and abs(la) <= G_MAX and abs(a) <= G_MAX * 9.81 and v.get("v_ego", 0.0) > 1.34:
       m, lo = self.gmax, a / 9.81
       m["left"], m["right"] = max(m["left"], la), max(m["right"], -la)
       m["gas"], m["brake"] = max(m["gas"], lo), max(m["brake"], -lo)
@@ -169,8 +169,8 @@ class Van:
       mi60, gal60 = self.recent[-1][1] - self.recent[0][1], self.recent[-1][2] - self.recent[0][2]
     tires = x.get("tires")
     out = {
-      "tires_psi": [round(p, 1) for p in tires] if tires else None,
-      "tires_rise": [round(p - q, 1) for p, q in zip(tires, self.tires0)] if tires and self.tires0 else None,
+      "tires_psi": [rnd(p, 1) for p in tires] if tires else None,
+      "tires_rise": [None if p is None or q is None else round(p - q, 1) for p, q in zip(tires, self.tires0)] if tires and self.tires0 else None,
       "tpms_warning": x.get("tpms_warning"), "coolant_f": rnd(x.get("coolant_f"), 0), "intake_f": rnd(x.get("intake_f"), 0),
       "volts": rnd(x.get("volts"), 1), "odo": rnd(x.get("odo"), 0),
       "door": x.get("door"), "belt": x.get("belt"), "headlights": x.get("headlights"),
@@ -182,7 +182,7 @@ class Van:
                 "max_f": rnd(self.comma_max, 0), "trace": self.comma_trace},
       "comma_f": rnd(x.get("comma_f"), 0), "comma_free": rnd(x.get("comma_free"), 0), "thermal": x.get("thermal"),
       "trip": {"miles": round(self.miles, 1), "min": round(sum(self.sec.values()) / 60, 1), "gal": rnd(gal, 2),
-               "mpg": round(self.miles / gal, 1) if gal and gal > 0.02 and self.miles > 0.3 else None,
+               "mpg": min(99, round(self.miles / gal, 1)) if gal and gal > 0.02 and self.miles > 0.3 else None,
                "mpg_1min": min(99, round(mi60 / gal60)) if gal60 > 0.0005 else None,
                "downshifts": self.down, "down_per_10mi": round(self.down / self.miles * 10, 1) if self.miles > 1 else None,
                "sec": {k: round(s) for k, s in self.sec.items()}, "mi": {k: round(s, 1) for k, s in self.mode_miles.items()}},
@@ -193,4 +193,4 @@ class Van:
     for _, rows in self.car.PAGE["gauges"]:
       for key, *_, digits in rows:
         out.setdefault(key, rnd(x.get(key), digits))
-    return out
+    return check(out)

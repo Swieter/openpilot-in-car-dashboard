@@ -17,7 +17,7 @@ AUTO=0
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 SSH=(ssh -o ConnectTimeout=8)
 [[ -n "${COMMA_SSH_KEY:-}" ]] && SSH+=(-i "$COMMA_SSH_KEY")
-FILES=(server.py state.py van.py overlay.py video.py index.html phone.html)
+FILES=(server.py state.py limits.py van.py overlay.py video.py index.html phone.html)
 for f in "$HERE"/dashboard/vehicles/*.py; do FILES+=("vehicles/$(basename "$f")"); done
 
 echo "Checking the comma ..."

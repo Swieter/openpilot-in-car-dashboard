@@ -165,6 +165,20 @@ class HondaSignals(unittest.TestCase):
     self.fuel(van, 0, 300, 140, 60)
     self.assertEqual(self.fuel(van, 300, 45, 60), pct(60))                 # filled up with the van left on
 
+  def test_limits(self):
+    from limits import LIMITS, check, sane
+    self.assertEqual(check({"mph": 65.0, "rpm": 0, "gear": 10, "who": "openpilot", "lead": False}), {"mph": 65.0, "rpm": 0, "gear": 10, "who": "openpilot", "lead": False})
+    self.assertEqual(check({"mph": 900.0, "rpm": 65535, "gear": 15, "outside_f": -40.0, "a_ego": float("nan"), "alt_ft": float("inf"), "comma": {"max_f": float("nan")}}),
+                     {"mph": None, "rpm": None, "gear": None, "outside_f": None, "a_ego": None, "alt_ft": None, "comma": {"max_f": None}})
+    self.assertEqual(sane("tires_psi", [35.0, None, 99.0, 0.5]), [35.0, None, None, 0.5])     # each tire by itself
+    self.assertIsNone(sane("wheels", [60.0, 60.0, 60.0, 327.0]))
+    st = State(car=("HONDA_ODYSSEY", True))
+    self.assertEqual([k for k in LIMITS if k not in {**st.frame(), **st.van.report(st.v)}], [])    # every name is one the pages get
+
+  def test_tire_without_reading(self):
+    x = self.van((0x335, 0, [100, 0, 100, 100, 0, 0, 0, 0]))
+    self.assertEqual([p is None for p in x["tires_psi"]], [True, False, False, False])
+
   def test_distance_bars(self):
     for raw, bars in ((0x40, 1), (0x80, 2), (0xC0, 3), (0, 4)):
       self.assertEqual(STOCK[0x30C](bytes([0, 0, 0, 0, 0, raw, 0, 0]))["acc_bars"], bars)

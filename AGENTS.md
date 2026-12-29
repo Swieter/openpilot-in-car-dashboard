@@ -25,6 +25,7 @@ This is a dashboard for a car running openpilot on a comma. Part of it runs on t
 | `dashboard/overlay.py` | openpilot's road model and camera aim, for drawing over the video |
 | `dashboard/video.py` | Repackages the comma's small camera preview for a browser |
 | `dashboard/index.html`, `phone.html` | The iPad and iPhone pages. One file each, no build step, no outside requests |
+| `dashboard/limits.py` | The believable range of each number. Outside it, the page shows a dash. `tools/check_values.py` compares the ranges with real drives |
 | `dashboard/check_release.py` | Checks a new openpilot version against what the dashboard reads |
 | `device/` | Install, start, stop and uninstall on the comma |
 | `tools/` | Copy drives, scrub a drive for sharing, measure cost, check privacy |
