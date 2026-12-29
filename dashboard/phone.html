@@ -119,6 +119,8 @@
     font-family: inherit; font-size: 24px; font-weight: 500; line-height: 1; letter-spacing: .03em; padding: 0; }
   #marks button:active, #marks button.done { background: var(--interactive); color: var(--bg); }
   #marks button.done { font-size: 17px; }
+  #marks button.main.done { animation: lit .3s ease-out; }   /* a second tap on a lit MARK blinks it */
+  @keyframes lit { from { opacity: .3; } }
   #marks button.fail { border-color: var(--serious); color: var(--serious); font-size: 17px; }
   /* The choices cover the button that was NOT tapped. The tapped button stays where it
      is, so it can be tapped again at once. Nothing pops up over the numbers and nothing moves. */
@@ -197,7 +199,7 @@
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const fmt = (x, d = 0) => (x === null || x === undefined || Number.isNaN(x)) ? '—' : Number(x).toFixed(d);
+const fmt = (x, d = 0) => (x === null || x === undefined || Number.isNaN(x)) ? '—' : Number(x).toFixed(d).replace(/^-(?=[0.]+$)/, '');   // a stopped car can read -0.03: show 0, not -0
 const css = n => getComputedStyle(document.body).getPropertyValue(n).trim();
 // What this car has and what to call things. Comes from the car's file (dashboard/vehicles/) with the first message from
 // the server. Until then, or if it never comes, only what every car has is shown.
@@ -270,7 +272,7 @@ function show(f) {
   // whole number big, decimal small in a fixed-width slot: the three speeds line up digit for digit
   const sp = (id, x, dec) => { const e = $(id); e.className = 'v';
     if (x == null) { e.innerHTML = '—<small></small>'; return; }
-    const t = Number(x).toFixed(1).split('.'); e.innerHTML = (dec ? t[0] : Math.round(x)) + '<small>' + (dec ? '.' + t[1] : '') + '</small>'; };
+    const t = fmt(x, 1).split('.'); e.innerHTML = (dec ? t[0] : Math.round(x)) + '<small>' + (dec ? '.' + t[1] : '') + '</small>'; };
   sp('v-set', setMph(f.set_mph), false);
   sp('v-plan', f.plan_mph, true);
   sp('v-pcm', f.pcm_speed_mph, true);   // a dash while openpilot coasts or brakes: it is not asking for a speed then
@@ -293,11 +295,14 @@ function show(f) {
 const post = q => fetch('/bookmark?' + q, { method: 'POST' }).then(r => r.json()).then(j => { if (!j.ok) throw new Error(j.error || 'not saved'); return j; });
 const said = (t, err) => { const s = $('saved'); s.className = err ? 'err' : ''; s.textContent = t; };
 const clock = () => new Date().toLocaleTimeString();
-function flash(b, text, cls, ms) { const was = b.dataset.t || (b.dataset.t = b.textContent); b.classList.add(cls); b.textContent = text;
-  clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove('done', 'fail'); b.textContent = was; }, ms); }
+const MARK = $('b-mark');
+function unlight(b) { clearTimeout(b._t); b.classList.remove('done', 'fail'); if (b.dataset.t) b.textContent = b.dataset.t; }
+function light(b, text, cls) { b.dataset.t = b.dataset.t || b.textContent; unlight(b); void b.offsetWidth; b.classList.add(cls); b.textContent = text; }
+function flash(b, text, cls, ms) { light(b, text, cls);
+  b._t = setTimeout(() => { if (b === MARK && open) light(b, b.dataset.done, 'done'); else unlight(b); }, ms); }
 const WINDOW_MS = 8000;
 let open = null, detailTimer = 0;            // open = { panel, at } while choices are showing
-function closeDetail() { clearTimeout(detailTimer); if (open) { open.panel.hidden = true; open.panel.classList.remove('run'); for (const b of open.panel.querySelectorAll('button')) b.classList.remove('done'); } open = null; }
+function closeDetail() { clearTimeout(detailTimer); if (open) { open.panel.hidden = true; open.panel.classList.remove('run'); for (const b of open.panel.querySelectorAll('button')) b.classList.remove('done'); unlight(MARK); } open = null; }
 function openDetail(panel, at) { closeDetail(); open = { panel, at }; panel.hidden = false; void panel.offsetWidth; panel.classList.add('run'); detailTimer = setTimeout(closeDetail, WINDOW_MS); }
 for (const b of document.querySelectorAll('#marks button.main')) {
   let last = 0;
@@ -305,8 +310,9 @@ for (const b of document.querySelectorAll('#marks button.main')) {
     const good = b.dataset.l === 'good';
     if (Date.now() - last < (good ? 2000 : 400)) return;     // a finger bounce is one mark; a deliberate second tap is a second mark
     last = Date.now();
-    post('label=' + b.dataset.l).then(j => { flash(b, b.dataset.done, 'done', good ? 2000 : 900);
-      if (good) closeDetail(); else openDetail($('d-mark'), j.at);
+    post('label=' + b.dataset.l).then(j => {
+      if (good) { closeDetail(); flash(b, b.dataset.done, 'done', 2000); }
+      else { openDetail($('d-mark'), j.at); light(b, b.dataset.done, 'done'); }     // stays lit until the words close
       said((good ? 'Saved GOOD' : 'Marked') + ' at ' + clock() + ' · ' + j.n + ' saved in all'); })
       .catch(() => { flash(b, 'NOT SAVED', 'fail', 2500); said('Not saved. Check the connection and tap again.', true); });
   });

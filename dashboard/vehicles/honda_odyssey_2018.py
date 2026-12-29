@@ -137,7 +137,7 @@ class HondaOdyssey2018(Generic):
                                        ["intake_f", "Air into engine", " °F", -20, 160, 0, 120, 0], ["volts", "Battery, engine running", " V", 11, 16, 12.4, 14.8, 1]]],
                ["Fuel, weather and service", [["fuel_pct", "Fuel level (approximate)", " %", 0, 100, 15, 100, 0], ["outside_f", "Outside air", " °F", -20, 120, 20, 100, 0],
                                               ["oil_life", "Oil life", " %", 0, 100, 15, 100, 0]]]],
-    "notes": {"van": "Tire pressures, coolant and intake air were checked against the van's display and a scan tool, and engine load against a scan tool. Each tire was matched to its corner by test. Fuel level follows a scan tool's percent, compared from 10% to 46%. Turning and speeding up move the fuel around, so this is the middle reading of the last five minutes. Outside temperature reads high when parked with a warm engine. The van reports belts for the front seats only.",
+    "notes": {"van": "Tire pressures, coolant and intake air were checked against the van's display and a scan tool, and engine load against a scan tool. Each tire was matched to its corner by test. Fuel level follows a scan tool's percent, compared from 10% to 95%. Turning and speeding up move the fuel around, so this is the middle reading of the last five minutes. Outside temperature reads high when parked with a warm engine. The van reports belts for the front seats only.",
               "trip": "A trip starts when the van is turned on. Mpg and fuel are approximate: they come from the engine's fuel counter, corrected by 4.5% from one tank measured at the pump.",
               "gforce": "Sideways comes from the van's own accelerometer, so a tilted road shows as a small steady push.",
               "following": "PCM_SPEED well below the van's speed is openpilot's code for \"no gas\". PCM_GAS is the most gas the van may use. Unmodified openpilot keeps it at 198, its highest."},
@@ -156,9 +156,9 @@ class HondaOdyssey2018(Generic):
     return self.gal
 
   def fuel_pct(self, x):
-    """Fuel level as a scan tool shows it. Fitted to a scan tool on two drives, from 10% to 46%; not checked above that."""
+    """Fuel level as a scan tool shows it. Compared with a scan tool on three drives, from 10% to 95%."""
     raw = self.level.value()
-    return None if raw is None else round(max(0.0, min(100.0, 118.1 - 0.555 * raw)))
+    return None if raw is None else round(max(0.0, min(100.0, 120.3 - 0.571 * raw)))
 
   def read(self, w, ev, t, v, x, sw):
     self.now = t

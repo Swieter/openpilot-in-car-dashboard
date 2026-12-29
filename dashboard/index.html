@@ -430,8 +430,8 @@ const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).
 const C = { you: '#d4d8dd', auto: css('--normal'), s1: css('--s1'), s2: css('--s2'), s3: css('--s3'), s4: css('--s4'), mark: css('--mark'), grid: css('--grid'), text2: css('--text3') };
 let hist = [], info = {}, lastRecv = 0, lastGear = null, tab = 'drive';
 
-const fmt = (x, d = 0) => (x === null || x === undefined || Number.isNaN(x)) ? '—' : Number(x).toFixed(d);
-const sign = (x, d = 1) => (x === null || x === undefined) ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d);
+const fmt = (x, d = 0) => (x === null || x === undefined || Number.isNaN(x)) ? '—' : Number(x).toFixed(d).replace(/^-(?=[0.]+$)/, '');   // a stopped car can read -0.03: show 0, not -0
+const sign = (x, d = 1) => (x === null || x === undefined) ? '—' : (Math.abs(x).toFixed(d) == 0 ? '' : x > 0 ? '+' : '−') + Math.abs(x).toFixed(d);
 const $ = id => document.getElementById(id);
 // The Odyssey reports the set speed in whole km/h with the fraction dropped (82 mph arrives as 131 km/h = 81.4 mph).
 // Adding back the dropped part gives the whole mph that was set. Same rule as phone.html.

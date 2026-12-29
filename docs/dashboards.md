@@ -52,7 +52,7 @@ The steering wheel at its real angle, who is steering, and the speed of each whe
 
 The van from above: tire pressures and how much they changed this trip, doors, front seat belts, lights and turn signals. Below it are switches and warnings, including whether lane keeping is on, the gear picked with the shift paddles, and the message on the van's own dash (with a question mark if we haven't seen that one ourselves). Then come coolant, engine load, intake air, battery, fuel level, outside air and oil life.
 
-Fuel level follows a scan tool's fuel percent. The raw reading matched the tool within 1 point in 95% of 3,515 readings, all between 10% and 46%. A fuller tank hasn't been compared. Turning and speeding up move the fuel around in the tank, so the page shows the middle reading of the last five minutes. Five minutes is this dashboard's choice, not a standard: on one drive it narrowed the swing from 13 points to 2. It starts over whenever the van has been off, so it is right again a few seconds after a fill-up.
+Fuel level follows a scan tool's fuel percent. The two were compared on three drives, from 10% to 95%, and agreed to about a point. Turning and speeding up move the fuel around in the tank, so the page shows the middle reading of the last five minutes. Five minutes is this dashboard's choice, not a standard: on one drive it narrowed the swing from 13 points to 2. It starts over whenever the van has been off, so it is right again a few seconds after a fill-up.
 
 Outside air reads high when parked with a warm engine. The van reports belts for the front seats only.
 
@@ -93,4 +93,4 @@ Meant for a glance: big numbers, no charts, no scrolling. Built for an iPhone in
 
 **Trip** shows time, miles and who drove, for this drive and for all drives since the last long stop.
 
-**MARK and GOOD** save the moment to a file on the comma (`bookmarks.csv`), so you can find it in the recording later. MARK is for something to look at later, GOOD for when it drove well. For eight seconds after MARK you can add a word such as SURGE or BRAKE. These are the dashboard's own notes. They don't protect a drive from being deleted the way a bookmark on the comma does.
+**MARK and GOOD** save the moment to a file on the comma (`bookmarks.csv`), so you can find it in the recording later. MARK is for something to look at later, GOOD for when it drove well. MARK stays lit for eight seconds, and in that time you can add a word such as SURGE or BRAKE. These are the dashboard's own notes. They don't protect a drive from being deleted the way a bookmark on the comma does.

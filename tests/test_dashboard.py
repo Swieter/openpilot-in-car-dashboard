@@ -152,7 +152,7 @@ class HondaSignals(unittest.TestCase):
     return car.fuel_pct({})
 
   def test_fuel_level(self):
-    pct = lambda raw: {140: 40, 60: 85}[raw]
+    pct = lambda raw: {140: 40, 60: 86}[raw]
     for hz in (10, 3):                                                     # replay and live read at different rates
       van = HondaOdyssey2018()
       self.assertIsNone(self.fuel(van, 0, 3, 140, hz=hz))
